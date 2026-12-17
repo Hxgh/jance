@@ -1,4 +1,17 @@
-/* Jance uses the same palette as the T3 surfaces, including the sidebar overrides. */
+/* Keep neutral controls local to Jance, leaving T3 readers and diffs on their own palette. */
+.workbench :is(.titlebar, .project-bar, .collection-bar, .sidebar, .empty),
+.finder, .reader-find, .context-menu {
+  --foreground: var(--kit-text);
+  --muted-foreground: var(--kit-muted);
+  --sidebar-foreground: var(--foreground);
+  --sidebar-muted-foreground: var(--muted-foreground);
+  --accent: light-dark(var(--kit-subtle), var(--kit-soft));
+  --accent-foreground: var(--foreground);
+  --ring: var(--muted-foreground);
+  color: var(--foreground);
+}
+.app-brand > img.brand, .empty > img.brand { filter: grayscale(1); }
+
 :root {
   --contrast-foreground: var(--foreground);
   --contrast-muted-foreground: var(--muted-foreground);
@@ -273,7 +286,7 @@ body.dragging-tab [data-slot="tooltip-popup"] { display: none; }
   *, *::before, *::after { transition-duration: 0.01ms !important; animation-duration: 0.01ms !important; }
 }
 
-.office-view { flex: 1; min-height: 0; overflow: hidden; background: #f1f2f4; color: #191919; color-scheme: light; }
+.office-view { flex: 1; min-height: 0; overflow: hidden; background: var(--kit-subtle); color: #191919; color-scheme: light; }
 .office-view > :first-child { height: 100%; width: 100%; min-height: 0; }
 html.is-fullscreen .workbench.is-mac :is(.project-bar, .titlebar.traffic) { padding-left: 8px; }
 html.is-fullscreen .workbench.is-mac :is(.project-bar, .titlebar.traffic)::before { display: none; }
