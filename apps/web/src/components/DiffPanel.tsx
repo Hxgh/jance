@@ -1,0 +1,32 @@
+import { useMemo } from "react";
+import type { Ref } from "react";
+import type { CodeViewHandle } from "@pierre/diffs/react";
+import type { Comparison } from "~/jance/tabs";
+import { getSingularPatch, type CodeViewItem } from "@pierre/diffs";
+import { StyledDiffCodeView } from "./diffs/StyledDiffCodeView";
+import { useDiffThemeName } from "~/lib/diffRendering";
+import { PREFERRED_HIGHLIGHTER } from "~/lib/syntaxHighlighting";
+import { useRenderedAppearance } from "~/hooks/useTheme";
+import { useMessages } from "~/jance/i18n";
+
+export default function DiffPanel({ patch, staged, version, scope, viewerRef }: {
+  patch: string; staged: boolean; version: number; scope?: Comparison; viewerRef: Ref<CodeViewHandle<undefined, undefined>>;
+}) {
+  const t = useMessages();
+  const themeType = useRenderedAppearance();
+  const theme = useDiffThemeName(themeType);
+  const items = useMemo<CodeViewItem<undefined>[]>(() => patch ? [
+    { type: "diff", id: "diff", version, fileDiff: getSingularPatch(patch) },
+  ] : [], [patch, version]);
+  if (!patch) return <div className="message">{t("clean")}</div>;
+  return <>
+    <header className="diff-sides">
+      <span>{scope ? t(scope.kind === "branch" ? "base" : "parent") : t(staged ? "head" : "left")}</span>
+      <span>{scope ? scope.kind === "branch" ? "HEAD" : scope.reference.slice(0, 7) : t(staged ? "left" : "right")}</span>
+    </header>
+    <StyledDiffCodeView viewerRef={viewerRef} items={items} className="min-h-0 flex-1 overflow-auto"
+      unsafeCSSExtra="[data-diff] { transition: none; }"
+      options={{ themeType, theme, diffStyle: "split", disableFileHeader: true,
+        diffIndicators: "bars", preferredHighlighter: PREFERRED_HIGHLIGHTER }} />
+  </>;
+}

@@ -1,0 +1,244 @@
+export const PDF_PAGE_GAP = 16;
+export const PDF_MIN_ZOOM = 0.25;
+export const PDF_MAX_ZOOM = 3;
+const PDF_ZOOM_STEP = 0.25;
+
+export const PDF_RANGE_BLOCK_SIZE = 128 * 1024;
+export const PDF_MAX_READ_SIZE = 4 * 1024 * 1024;
+
+export type PdfReadFn = (offset: number, length: number) => Promise<ArrayBuffer>;
+
+export async function readBoundedRange(
+  read: PdfReadFn,
+  begin: number,
+  end: number,
+  options?: { maxChunkBytes?: number; signal?: AbortSignal },
+): Promise<Uint8Array> {
+  const signal = options?.signal;
+  if (signal?.aborted) {
+    throw new DOMException("Aborted", "AbortError");
+  }
+  const start = Math.max(0, Math.floor(begin));
+  const stop = Math.max(start, Math.floor(end));
+  const total = stop - start;
+  if (total === 0) return new Uint8Array(0);
+
+  const maxChunk = Math.max(
+    1,
+    Math.min(PDF_MAX_READ_SIZE, options?.maxChunkBytes ?? PDF_MAX_READ_SIZE),
+  );
+  if (total <= maxChunk) {
+    const buffer = await read(start, total);
+    if (signal?.aborted) {
+      throw new DOMException("Aborted", "AbortError");
+    }
+    if (buffer.byteLength < total) {
+      throw new Error(`Unexpected EOF reading PDF range [${start}, ${stop}).`);
+    }
+    return buffer.byteLength === total
+      ? new Uint8Array(buffer)
+      : new Uint8Array(buffer, 0, total).slice();
+  }
+
+  const combined = new Uint8Array(total);
+  let offset = start;
+  while (offset < stop) {
+    if (signal?.aborted) {
+      throw new DOMException("Aborted", "AbortError");
+    }
+    const length = Math.min(maxChunk, stop - offset);
+    const buffer = await read(offset, length);
+    if (signal?.aborted) {
+      throw new DOMException("Aborted", "AbortError");
+    }
+    if (buffer.byteLength < length) {
+      throw new Error(`Unexpected EOF reading PDF range [${offset}, ${offset + length}).`);
+    }
+    combined.set(new Uint8Array(buffer, 0, length), offset - start);
+    offset += length;
+  }
+  return combined;
+}
+
+export function parsePdfPageInput(raw: string, pageCount: number): number | null {
+  if (pageCount <= 0) return null;
+  const trimmed = raw.trim();
+  if (!/^\d+$/.test(trimmed)) return null;
+  const parsed = Number.parseInt(trimmed, 10);
+  if (!Number.isFinite(parsed)) return null;
+  return Math.min(pageCount - 1, Math.max(0, parsed - 1));
+}
+
+export function pdfPageWidth(viewportWidth: number, pageWidth: number, zoom: number | null) {
+  const fitWidth = Math.max(1, viewportWidth - 2 * PDF_PAGE_GAP);
+  const naturalWidth = pageWidth > 0 ? pageWidth : 612;
+  return {
+    scale: zoom ?? fitWidth / naturalWidth,
+    width: zoom === null ? fitWidth : naturalWidth * zoom,
+  };
+}
+
+export function stepPdfZoom(scale: number, direction: 1 | -1) {
+  return Math.min(PDF_MAX_ZOOM, Math.max(PDF_MIN_ZOOM, scale + direction * PDF_ZOOM_STEP));
+}
+
+/** Top offset of each page plus the end of the last one; ratios are height / width. */
+export function pdfPageOffsets(ratios: readonly number[], width: number) {
+  const result = [PDF_PAGE_GAP];
+  for (const ratio of ratios) {
+    result.push(result[result.length - 1]! + width * ratio + PDF_PAGE_GAP);
+  }
+  return result;
+}
+
+export function currentPdfPage(offsets: readonly number[], pageCount: number, scrollTop: number) {
+  for (let index = 0; index < pageCount; index++) {
+    if (offsets[index + 1]! > scrollTop + PDF_PAGE_GAP + 1) return index;
+  }
+  return Math.max(0, pageCount - 1);
+}
+
+/** Pages within one viewport above and two below the visible area stay mounted. */
+export function visiblePdfPages(
+  ratios: readonly number[],
+  offsets: readonly number[],
+  scrollTop: number,
+  viewportHeight: number,
+) {
+  const height = Math.max(1, viewportHeight);
+  return ratios.flatMap((ratio, index) =>
+    offsets[index + 1]! >= scrollTop - height && offsets[index]! <= scrollTop + height * 3
+      ? [{ index, ratio }]
+      : [],
+  );
+}
+
+export function pdfPageScrollTop(offsets: readonly number[], index: number) {
+  return Math.max(0, (offsets[index] ?? PDF_PAGE_GAP) - PDF_PAGE_GAP);
+}
+
+/** A saved offset was taken at `savedWidth`; a reloaded document can have fewer or shorter pages. */
+export function pdfRestoredScrollTop(
+  ratios: readonly number[],
+  width: number,
+  view: { page: number; offset: number },
+  savedWidth = width,
+) {
+  if (ratios.length === 0) return 0;
+  const page = Math.min(view.page, ratios.length - 1);
+  const offsets = pdfPageOffsets(ratios, width);
+  return (
+    offsets[page]! -
+    PDF_PAGE_GAP +
+    Math.min((view.offset * width) / savedWidth, Math.max(0, width * ratios[page]! - 1))
+  );
+}
+
+/** Where the place at `from.top` lands after the page width changes from `from.width`. */
+export function pdfResizedScrollTop(
+  ratios: readonly number[],
+  from: { top: number; width: number },
+  width: number,
+) {
+  if (ratios.length === 0 || from.width <= 0) return 0;
+  const offsets = pdfPageOffsets(ratios, from.width);
+  const page = currentPdfPage(offsets, ratios.length, from.top);
+  const offset = from.top - (offsets[page]! - PDF_PAGE_GAP);
+  return pdfRestoredScrollTop(ratios, width, { page, offset }, from.width);
+}
+
+export function pdfPageText(
+  items: readonly ({ str: string; hasEOL: boolean } | { type: string })[],
+) {
+  return items.map((item) => ("str" in item ? item.str + (item.hasEOL ? "\n" : "") : "")).join("");
+}
+
+// A typed straight quote finds a typeset curly one, as pdf.js's own find does. Final sigma folds
+// to σ because lowercasing a whole page turns a word-final Σ into ς, but a lone run's into σ.
+// Lowercasing İ adds a combining dot; dropping it lets a typed "i" find Turkish İ.
+function foldPdfFindCharacters(text: string) {
+  return text
+    .toLowerCase()
+    .replace(/i̇/g, "i")
+    .replace(/ς/g, "σ")
+    .replace(/[‘-‛]/g, "'")
+    .replace(/[“-‟]/g, '"');
+}
+
+// Chinese and Japanese text has no word spaces, so a line end between ideographs or kana joins
+// them, as pdf.js's own find does. A space the document itself holds still counts. \p{Ideographic}
+// leaves out the iteration marks 々 and 〻, small katakana and halfwidth katakana.
+const CJK = /[\p{Ideographic}々〻぀-ヿㇰ-ㇿｦ-ﾟ]/u;
+const CJK_WRAP = new RegExp(`(${CJK.source})\n(?=${CJK.source})`, "gu");
+
+/**
+ * Lowercased search text with each whitespace run, line ends included, read as one space, except a
+ * line end between ideographs or kana, which is dropped, as is a hyphen that ends a line between
+ * letters, as pdf.js's own find does. `owner` maps each UTF-16 code unit back to the run it came
+ * from.
+ */
+function pdfFindText(runs: readonly string[]) {
+  const chars = runs.flatMap((run, index) =>
+    Array.from(foldPdfFindCharacters(run), (char) => ({ char, run: index })),
+  );
+  let text = "";
+  let last = "";
+  const owner: number[] = [];
+  for (let index = 0; index < chars.length; index++) {
+    const { char, run } = chars[index]!;
+    if (char === "\n" && CJK.test(last) && CJK.test(chars[index + 1]?.char ?? "")) continue;
+    // Any other line-end hyphen after a non-space keeps its hyphen and drops the line end.
+    if (char === "\n" && chars[index - 1]?.char === "-" && /\S/.test(text.at(-2) ?? " ")) continue;
+    if (/\s/.test(char)) {
+      if (!text.endsWith(" ")) {
+        text += " ";
+        last = " ";
+        owner.push(run);
+      }
+    } else if (
+      char === "-" &&
+      chars[index + 1]?.char === "\n" &&
+      /\p{L}/u.test(last) &&
+      /\p{L}/u.test(chars[index + 2]?.char ?? "")
+    ) {
+      index++;
+    } else if (char === "̇" && last === "i") {
+      // A PDF can put İ's base letter and its dot in separate runs, so the fold misses the pair.
+      continue;
+    } else {
+      text += char;
+      last = char;
+      for (let unit = 0; unit < char.length; unit++) owner.push(run);
+    }
+  }
+  return { text, owner };
+}
+
+/** Whether a page's text holds the query, under the same rules as `pdfFindMatchRuns`, without
+ * mapping characters back to runs: the page scan checks every page on each query. */
+export function pdfFindIncludes(text: string, query: string) {
+  const needle = foldPdfFindCharacters(query).replace(/\s+/g, " ");
+  if (!needle.trim()) return false;
+  return foldPdfFindCharacters(text)
+    .replace(/(\p{L})-\n(?=\p{L})/gu, "$1")
+    .replace(CJK_WRAP, "$1")
+    .replace(/(\S-)\n/gu, "$1")
+    .replace(/\s+/g, " ")
+    .includes(needle);
+}
+
+/** Which text runs hold part of a case-insensitive match, when pdf.js splits words across spans. */
+export function pdfFindMatchRuns(runs: readonly string[], query: string) {
+  const { text, owner } = pdfFindText(runs);
+  const needle = foldPdfFindCharacters(query).replace(/\s+/g, " ");
+  const hits = runs.map(() => false);
+  if (!needle.trim()) return hits;
+  for (
+    let match = text.indexOf(needle);
+    match !== -1;
+    match = text.indexOf(needle, match + needle.length)
+  ) {
+    for (let index = match; index < match + needle.length; index++) hits[owner[index]!] = true;
+  }
+  return hits;
+}

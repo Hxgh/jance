@@ -1,0 +1,33 @@
+[package]
+name = "jance"
+version = "0.4.0"
+edition = "2021"
+rust-version = "1.90"
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+infer = "0.22"
+http-range = "0.1"
+uuid = { version = "1", features = ["v4"] }
+ignore = "0.4"
+nucleo-matcher = "0.3"
+grep-searcher = "0.1"
+grep-regex = "0.1"
+regex = "1"
+serde_json = "1"
+encoding_rs = "0.8"
+tauri-plugin-opener = "2"
+notify = "8.2"
+tauri = { version = "~2.12.7", features = [] }
+tauri-plugin-dialog = "2"
+serde = { version = "1", features = ["derive"] }
+
+[target.'cfg(target_os = "macos")'.dependencies]
+objc2 = "0.6"
+objc2-app-kit = { version = "0.3", default-features = false, features = ["NSWindow", "NSToolbar"] }
+objc2-foundation = "0.3"
+
+[dev-dependencies]
+tempfile = "3"

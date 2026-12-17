@@ -1,0 +1,16 @@
+{
+  "app": {
+    "windows": [
+      {
+        "title": "Jance",
+        "width": 1160,
+        "height": 760,
+        "minWidth": 690,
+        "minHeight": 450,
+        "center": true,
+        "titleBarStyle": "Overlay",
+        "hiddenTitle": true
+      }
+    ]
+  }
+}

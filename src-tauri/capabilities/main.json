@@ -1,0 +1,15 @@
+{
+  "identifier": "main",
+  "description": "Desktop title bar",
+  "windows": [
+    "main", "viewer-*"
+  ],
+  "permissions": [
+    "core:event:allow-listen",
+    "core:event:allow-unlisten",
+    "core:window:allow-start-dragging",
+    "core:window:allow-toggle-maximize",
+    "core:window:allow-is-fullscreen",
+    "core:window:allow-set-title"
+  ]
+}

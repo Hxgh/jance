@@ -1,0 +1,86 @@
+import DOMPurify from "dompurify";
+import type { DiagramType } from "pele/lazy";
+import { use, useCallback, useState } from "react";
+import { useMessages } from "~/jance/i18n";
+import { safeDiagram } from "./mermaidSource";
+
+// Adapted from T3 Code's MermaidDiagram: share the loader across panes.
+type Pele = typeof import("pele/lazy");
+type PeleLoad = { readonly status: "loaded"; readonly pele: Pele } | { readonly status: "failed" };
+
+let coreLoad: Promise<PeleLoad> | null = null;
+// Each diagram type is its own chunk, so a file with one flowchart loads only
+// the flowchart parser and layout.
+const diagramLoads = new Map<DiagramType, Promise<PeleLoad>>();
+
+function loadCore(): Promise<PeleLoad> {
+  coreLoad ??= import("pele/lazy").then(
+    (pele): PeleLoad => ({ status: "loaded", pele }),
+    (): PeleLoad => ({ status: "failed" }),
+  );
+  return coreLoad;
+}
+
+function loadDiagramType(pele: Pele, type: DiagramType): Promise<PeleLoad> {
+  let load = diagramLoads.get(type);
+  if (!load) {
+    load = pele.load(type).then(
+      (): PeleLoad => ({ status: "loaded", pele }),
+      (): PeleLoad => ({ status: "failed" }),
+    );
+    diagramLoads.set(type, load);
+  }
+  return load;
+}
+
+function detectDiagramType(pele: Pele, source: string): DiagramType | null {
+  try {
+    return pele.detectType(source);
+  } catch {
+    return null;
+  }
+}
+
+
+let purifier: ReturnType<typeof DOMPurify> | null = null;
+
+// Diagrams can come from untrusted documents. Pele escapes labels and
+// links and images are off, so this is defense in depth against anything that
+// could navigate, run script, or fetch remote content.
+function sanitizeDiagramSvg(svg: string): Node {
+  purifier ??= DOMPurify(window);
+  const fragment = purifier.sanitize(svg, {
+    FORBID_ATTR: ["href", "xlink:href", "src", "srcset"],
+    FORBID_TAGS: ["a", "image", "foreignObject", "style"],
+    USE_PROFILES: { svg: true, svgFilters: true },
+    RETURN_DOM_FRAGMENT: true,
+  });
+  if (!fragment) throw new Error("Invalid SVG");
+  return fragment;
+}
+
+
+export default function MermaidViewer({ text }: { text: string }) {
+  const t = useMessages();
+  const [failed, fail] = useState(false);
+  const source = text.trim();
+  const core = safeDiagram(text) ? use(loadCore()) : null;
+  const type = core?.status === "loaded" ? detectDiagramType(core.pele, source) : null;
+  const load = core?.status === "loaded" && type ? use(loadDiagramType(core.pele, type)) : null;
+  const mount = useCallback((container: HTMLDivElement | null) => {
+    if (!container || load?.status !== "loaded") return;
+    try {
+      const diagram = load.pele.mount(container, source, {
+        links: false, images: false, zoom: false, autoDirection: false,
+        sanitize: sanitizeDiagramSvg, onError: () => fail(true),
+      });
+      return () => diagram.destroy();
+    } catch { fail(true); }
+  }, [load, source]);
+  if (failed || load?.status !== "loaded") {
+    return <div role="alert" className="message">{t("diagramError")}</div>;
+  }
+  return <div className="scroll-view mermaid-view">
+    <div className="flex w-full justify-center" ref={mount} />
+  </div>;
+}

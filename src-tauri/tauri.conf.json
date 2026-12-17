@@ -1,0 +1,102 @@
+{
+  "$schema": "https://schema.tauri.app/config/2",
+  "productName": "Jance",
+  "version": "0.4.0",
+  "identifier": "com.github.hxgh.jance",
+  "build": {
+    "beforeDevCommand": "pnpm dev",
+    "devUrl": "http://localhost:1420",
+    "beforeBuildCommand": "pnpm build",
+    "frontendDist": "../dist"
+  },
+  "app": {
+    "windows": [
+      {
+        "title": "Jance",
+        "width": 1160,
+        "height": 760,
+        "minWidth": 690,
+        "minHeight": 450,
+        "center": true
+      }
+    ],
+    "security": {
+      "csp": "default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; connect-src 'self' ipc: http://ipc.localhost; img-src 'self' blob: data:; media-src jance-media: http://jance-media.localhost https://jance-media.localhost; style-src 'self' 'unsafe-inline'; worker-src 'self' blob:; object-src 'none'; base-uri 'none'"
+    }
+  },
+  "bundle": {
+    "active": true,
+    "fileAssociations": [
+      {
+        "name": "Text and source files",
+        "ext": ["txt", "md", "markdown", "json", "yaml", "yml", "toml", "log", "csv", "tsv", "mmd", "mermaid", "rs", "ts", "tsx", "js", "jsx", "css", "html", "py", "go", "java", "c", "cpp", "h", "swift", "xml", "svg"],
+        "contentTypes": ["public.plain-text", "public.source-code", "net.daringfireball.markdown", "public.yaml", "public.json", "public.html", "public.xml", "public.svg-image", "public.comma-separated-values-text"],
+        "role": "Viewer",
+        "rank": "Alternate"
+      },
+      {
+        "name": "PDF",
+        "ext": ["pdf"],
+        "contentTypes": ["com.adobe.pdf"],
+        "mimeType": "application/pdf",
+        "role": "Viewer",
+        "rank": "Alternate"
+      },
+      {
+        "name": "Word document",
+        "ext": ["docx"],
+        "contentTypes": ["org.openxmlformats.wordprocessingml.document"],
+        "mimeType": "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+        "role": "Viewer",
+        "rank": "Alternate"
+      },
+      {
+        "name": "Excel workbook",
+        "ext": ["xlsx"],
+        "contentTypes": ["org.openxmlformats.spreadsheetml.sheet"],
+        "mimeType": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+        "role": "Viewer",
+        "rank": "Alternate"
+      },
+      {
+        "name": "PowerPoint presentation",
+        "ext": ["pptx"],
+        "contentTypes": ["org.openxmlformats.presentationml.presentation"],
+        "mimeType": "application/vnd.openxmlformats-officedocument.presentationml.presentation",
+        "role": "Viewer",
+        "rank": "Alternate"
+      },
+      {
+        "name": "Audio",
+        "ext": ["mp3", "wav", "m4a", "aac", "flac", "ogg", "opus", "aiff"],
+        "contentTypes": ["public.mp3", "com.microsoft.waveform-audio", "public.mpeg-4-audio", "public.aac-audio", "org.xiph.flac", "public.aiff-audio"],
+        "role": "Viewer",
+        "rank": "Alternate"
+      },
+      {
+        "name": "Video",
+        "ext": ["mp4", "mov", "webm", "m4v"],
+        "contentTypes": ["public.mpeg-4", "com.apple.quicktime-movie", "org.webmproject.webm", "com.apple.m4v-video"],
+        "role": "Viewer",
+        "rank": "Alternate"
+      },
+      {
+        "name": "Images",
+        "ext": ["png", "jpg", "jpeg", "webp", "gif"],
+        "role": "Viewer",
+        "rank": "Alternate"
+      }
+    ],
+    "resources": {
+      "../third-party/t3code/LICENSE": "licenses/t3code/LICENSE",
+      "src/kit/LICENSE": "licenses/tauri-kit/LICENSE"
+    },
+    "icon": [
+      "icons/32x32.png",
+      "icons/128x128.png",
+      "icons/128x128@2x.png",
+      "icons/icon.icns",
+      "icons/icon.ico"
+    ]
+  }
+}

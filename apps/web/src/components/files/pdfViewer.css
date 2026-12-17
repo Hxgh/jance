@@ -1,0 +1,284 @@
+.pdf-viewer {
+  position: relative;
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+  overflow: hidden;
+  background: var(--background);
+  color: var(--foreground);
+}
+
+.pdf-toolbar {
+  display: flex;
+  align-items: center;
+  flex: none;
+  flex-wrap: wrap;
+  gap: 2px;
+  min-height: 36px;
+  padding: 4px 8px;
+  border-bottom: 1px solid color-mix(in srgb, var(--border) 60%, transparent);
+  background: var(--background);
+  font-size: 12px;
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+.pdf-page-status {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  margin-right: auto;
+  padding-inline: 2px;
+  color: var(--muted-foreground);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.pdf-page-input {
+  height: 22px;
+  min-width: 2.5ch;
+  padding: 0 5px;
+  border: 1px solid transparent;
+  border-radius: var(--radius-md);
+  background: transparent;
+  color: var(--foreground);
+  font: inherit;
+  font-variant-numeric: tabular-nums;
+  text-align: center;
+  outline: none;
+  appearance: none;
+}
+
+.pdf-page-input:hover {
+  background: var(--hover);
+}
+
+.pdf-page-input:focus {
+  border-color: var(--ring);
+  background: var(--popover);
+}
+
+.pdf-toolbar-sep {
+  width: 1px;
+  height: 14px;
+  margin-inline: 4px;
+  background: var(--border);
+  flex: none;
+}
+
+.pdf-zoom-reset {
+  min-width: 48px;
+  font-variant-numeric: tabular-nums;
+}
+
+.pdf-stage {
+  position: relative;
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+  overflow: hidden;
+}
+
+.pdf-scroll {
+  position: relative;
+  flex: 1;
+  width: 100%;
+  min-width: 0;
+  min-height: 0;
+  overflow: auto;
+  overscroll-behavior: contain;
+  scrollbar-gutter: stable;
+  background: color-mix(in srgb, var(--muted) 55%, var(--background));
+  outline: none;
+}
+
+.pdf-scroll.is-empty {
+  display: flex;
+  flex-direction: column;
+}
+
+.pdf-pages {
+  position: relative;
+}
+
+.pdf-page {
+  position: absolute;
+  background: #ffffff;
+  box-shadow:
+    0 1px 4px rgb(0 0 0 / 0.14),
+    0 0 0 1px color-mix(in srgb, var(--border) 80%, transparent);
+}
+
+.pdf-canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+.pdf-links {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+
+.pdf-links > a {
+  position: absolute;
+  pointer-events: auto;
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+.pdf-links > a:hover {
+  background: color-mix(in srgb, var(--primary) 10%, transparent);
+}
+
+.pdf-find-wrap {
+  position: absolute;
+  top: 8px;
+  right: 14px;
+  z-index: 20;
+  width: min(300px, calc(100% - 24px));
+}
+
+.pdf-find {
+  position: static;
+  width: 100%;
+}
+
+.pdf-find-error {
+  margin: 4px 0 0;
+  padding: 6px 8px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  background: var(--popover);
+  color: var(--destructive-foreground);
+  font-size: 12px;
+  box-shadow: 0 8px 24px light-dark(rgb(0 0 0 / 0.12), rgb(0 0 0 / 0.45));
+}
+
+.pdf-password {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  padding: 24px;
+  text-align: center;
+}
+
+.pdf-password-icon {
+  width: 20px;
+  height: 20px;
+  color: var(--muted-foreground);
+}
+
+.pdf-password-label {
+  margin: 0;
+  color: var(--muted-foreground);
+  font-size: 13px;
+}
+
+.pdf-password-error {
+  color: var(--destructive-foreground);
+}
+
+.pdf-password-form {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  width: min(280px, 100%);
+}
+
+.pdf-password-input {
+  flex: 1;
+  min-width: 0;
+  height: 28px;
+  padding: 0 8px;
+  border: 1px solid var(--input);
+  border-radius: var(--control-radius);
+  background: var(--popover);
+  color: var(--popover-foreground);
+  font: inherit;
+  outline: none;
+}
+
+.pdf-password-input:focus {
+  border-color: var(--ring);
+}
+
+/* TextLayer geometry follows PDF.js' text layer contract (Apache-2.0). */
+[data-pdf-text-layer] {
+  color-scheme: only light;
+  position: absolute;
+  inset: 0;
+  overflow: clip;
+  line-height: 1;
+  text-align: initial;
+  letter-spacing: normal;
+  word-spacing: normal;
+  text-size-adjust: none;
+  -webkit-text-size-adjust: none;
+  forced-color-adjust: none;
+  transform-origin: 0 0;
+  --min-font-size: 1;
+  --text-scale-factor: calc(var(--total-scale-factor) * var(--min-font-size));
+  --min-font-size-inv: calc(1 / var(--min-font-size));
+  --scale-round-x: 1px;
+  --scale-round-y: 1px;
+}
+
+[data-pdf-text-layer][data-main-rotation="90"] {
+  transform: rotate(90deg) translateY(-100%);
+}
+
+[data-pdf-text-layer][data-main-rotation="180"] {
+  transform: rotate(180deg) translate(-100%, -100%);
+}
+
+[data-pdf-text-layer][data-main-rotation="270"] {
+  transform: rotate(270deg) translateX(-100%);
+}
+
+[data-pdf-text-layer] :is(span, br) {
+  color: transparent;
+  position: absolute;
+  white-space: pre;
+  cursor: text;
+  transform-origin: 0 0;
+  user-select: text;
+  -webkit-user-select: text;
+}
+
+[data-pdf-text-layer] > :not(.markedContent),
+[data-pdf-text-layer] .markedContent span:not(.markedContent) {
+  --font-height: 0;
+  --scale-x: 1;
+  --rotate: 0deg;
+  font-size: calc(var(--text-scale-factor) * var(--font-height));
+  transform: rotate(var(--rotate)) scaleX(var(--scale-x)) scale(var(--min-font-size-inv));
+}
+
+[data-pdf-text-layer] .markedContent {
+  display: contents;
+}
+
+[data-pdf-text-layer] ::selection {
+  background: rgb(74 144 226 / 0.35);
+  color: transparent;
+}
+
+[data-pdf-text-layer] br::selection {
+  background: transparent;
+}
+
+[data-pdf-text-layer] .pdf-find-match {
+  background: rgb(255 200 0 / 0.45);
+  border-radius: 2px;
+}
