@@ -10,9 +10,10 @@ import {
 } from "react";
 import { Tooltip } from "~/components/ui/tooltip";
 import { isScopedSelectAllEvent } from "./fileSurfaceChrome";
-import { findCell, type TableMatch } from "./tableFind";
 import { parseDelimitedPreview } from "../../../../../packages/shared/src/delimitedPreview.ts";
 import "./delimitedTable.css";
+
+export type TableMatch = { row: number; column: number; query: string };
 
 const MAX_TEXT_LENGTH = 8 * 1024 * 1024;
 const MAX_ROWS = 500_000;
@@ -28,7 +29,6 @@ const CELL_VERTICAL_PADDING = 11;
 const CELL_HORIZONTAL_PADDING = 25;
 const MIN_COL_WIDTH = 88;
 const MAX_COL_WIDTH = 320;
-const TOGGLE_CLEARANCE = 48;
 const DOM_MEASURE_MAX_COLUMNS = 30;
 const SAMPLE_MEASURE_ROWS = 20;
 const MEASURE_SAMPLE_CHARS = 512;
@@ -42,6 +42,7 @@ export interface DelimitedTablePreviewProps {
   readonly text: string;
   readonly delimiter: "," | "\t";
   readonly findRef: React.Ref<(query: string, previous: boolean) => void>;
+  readonly findCell: (rows: readonly (readonly string[])[], query: string, previous: boolean, current?: TableMatch) => TableMatch | undefined;
 }
 
 interface ParsedTable {
@@ -250,7 +251,7 @@ class RowHeightTree {
   }
 }
 
-export default function DelimitedTablePreview({ text, delimiter, findRef }: DelimitedTablePreviewProps) {
+export default function DelimitedTablePreview({ text, delimiter, findRef, findCell }: DelimitedTablePreviewProps) {
   const { rows, columnCount } = useMemo(() => parseTable(text, delimiter), [text, delimiter]);
   const headerRow = rows[0];
   const dataRowCount = Math.max(0, rows.length - 1);
@@ -274,7 +275,7 @@ export default function DelimitedTablePreview({ text, delimiter, findRef }: Deli
   } | null>(null);
 
   const rowHeaderWidth = Math.max(48, 20 + 8 * String(Math.max(1, dataRowCount)).length);
-  const available = Math.max(0, viewport.width - rowHeaderWidth - TOGGLE_CLEARANCE);
+  const available = Math.max(0, viewport.width - rowHeaderWidth);
 
   const fallbackWidths = useMemo(
     () => estimateColumnWidths(rows, columnCount, available),
@@ -406,7 +407,7 @@ export default function DelimitedTablePreview({ text, delimiter, findRef }: Deli
   const leftSpacer = colOffsets[firstCol] ?? 0;
   const rightSpacer = Math.max(0, totalColsWidth - (colOffsets[lastCol] ?? 0));
   const hasHiddenCols = firstCol > 0 || lastCol < columnCount;
-  const stageWidth = Math.max(viewport.width, rowHeaderWidth + totalColsWidth + TOGGLE_CLEARANCE);
+  const stageWidth = Math.max(viewport.width, rowHeaderWidth + totalColsWidth);
 
   // Measure sticky header and mounted row heights (including off-screen columns when overflowing).
   useLayoutEffect(() => {

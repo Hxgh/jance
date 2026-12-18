@@ -1,0 +1,51 @@
+/* Jance business additions on top of tauri-kit layout.css (.kit-dialog, .kit-panel, .kit-group, .kit-row, .kit-actions) */
+.shortcut-settings { display: flex; flex-direction: column; gap: 14px; }
+.shortcut-bar { display: flex; align-items: center; gap: 8px; }
+.shortcut-search {
+  display: flex; align-items: center; gap: 8px; flex: 1; min-width: 0; height: 32px; padding: 0 10px;
+  border: 1px solid var(--kit-edge); border-radius: 7px; background: var(--kit-bg); color: var(--kit-text);
+}
+.shortcut-search > svg { width: 14px; height: 14px; flex: none; color: var(--kit-muted); }
+.shortcut-search > input {
+  flex: 1 1 0; min-width: 0; width: 0; padding: 0; border: 0; outline: none;
+  background: transparent; color: var(--kit-text); font: inherit; font-size: 12px;
+}
+.shortcut-search > input::placeholder { color: var(--kit-muted); }
+.shortcut-search:focus-within { border-color: var(--kit-text); }
+
+.shortcut-group { display: flex; flex-direction: column; gap: 6px; }
+.shortcut-group h3 { margin: 0; padding-left: 2px; font-size: 11px; font-weight: 500; color: var(--kit-muted); }
+.shortcut-settings .kit-group .kit-row { min-height: 46px; padding: 7px 14px; }
+.shortcut-actions.no-reset { grid-template-columns: minmax(0, 1fr); }
+.shortcut-hint { font-size: 11px; color: var(--kit-muted); }
+.shortcut-reset {
+  display: inline-flex; align-items: center; justify-content: center;
+  height: 100%; padding: 0; border: 0; border-left: 1px solid var(--kit-border);
+  background: transparent; color: var(--kit-muted); cursor: pointer;
+  transition: color var(--kit-dur) var(--kit-ease), background var(--kit-dur) var(--kit-ease);
+}
+.shortcut-reset:hover { color: var(--kit-text); background: var(--kit-soft); }
+.shortcut-reset > svg { width: 13px; height: 13px; }
+.shortcut-status {
+  grid-column: 1 / -1; display: flex; align-items: center; flex-wrap: wrap; gap: 8px;
+}
+.shortcut-status .kit-status { grid-column: auto; margin: 0; }
+.shortcut-resolve {
+  height: 22px; padding: 0 8px; border-radius: 5px; font-size: 11px; font-weight: 500;
+  color: var(--kit-text); background: var(--kit-soft); border: 1px solid var(--kit-edge);
+  transition: background var(--kit-dur) var(--kit-ease);
+}
+.shortcut-resolve:hover { background: var(--kit-subtle); }
+
+.about-version { justify-self: end; }
+
+.commit-dialog textarea {
+  width: 100%; padding: 10px; resize: vertical; min-height: 96px; max-height: 50vh;
+  font: inherit; font-size: 12px; color: var(--kit-text); background: var(--kit-bg);
+  border: 1px solid var(--kit-edge); border-radius: 7px; outline: none;
+}
+.commit-dialog textarea:focus { border-color: var(--kit-text); }
+.commit-dialog .kit-btn.primary kbd {
+  background: color-mix(in srgb, var(--kit-bg) 18%, transparent);
+  color: inherit;
+}

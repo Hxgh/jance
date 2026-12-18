@@ -99,14 +99,22 @@ pub fn remember(window: &WebviewWindow, root: &std::path::Path) {
     }
 }
 
+// Intentionally excludes executable/script formats (.sh, .bat, .cmd, .ps1, .js, .py, .rb, .pl, .php, .html)
+// because OS default open (`ShellExecute` / `open`) may execute them instead of opening a viewer.
+// Those remain openable via explicit VS Code or Reveal in File Manager actions.
 pub const OPEN_EXTENSIONS: &[&str] = &[
     "txt",
     "pdf",
     "md",
     "markdown",
+    "mdx",
     "json",
+    "jsonc",
+    "json5",
+    "jsonl",
     "yaml",
     "yml",
+    "xml",
     "csv",
     "tsv",
     "doc",
@@ -144,8 +152,61 @@ pub const OPEN_EXTENSIONS: &[&str] = &[
     "avif",
     "svg",
     "rs",
+    "ts",
+    "tsx",
+    "mts",
+    "cts",
+    "go",
+    "java",
+    "kt",
+    "kts",
+    "swift",
+    "c",
+    "h",
+    "cc",
+    "cpp",
+    "cxx",
+    "hpp",
+    "hxx",
+    "cs",
     "css",
+    "scss",
+    "sass",
+    "less",
+    "vue",
+    "svelte",
+    "astro",
+    "lua",
+    "dart",
+    "scala",
+    "zig",
+    "ex",
+    "exs",
+    "m",
+    "mm",
+    "r",
     "toml",
+    "ini",
+    "conf",
+    "cfg",
+    "env",
+    "properties",
+    "sql",
+    "graphql",
+    "gql",
+    "proto",
+    "prisma",
+    "tf",
+    "tfvars",
+    "hcl",
+    "nix",
+    "cmake",
+    "gradle",
+    "dockerfile",
+    "diff",
+    "patch",
+    "mmd",
+    "mermaid",
     "log",
     "avi",
     "m2t",
@@ -240,13 +301,9 @@ pub fn restore_window(window: &WebviewWindow) -> Option<()> {
     let saved: [i32; 5] =
         serde_json::from_slice(&fs::read(config(window, "window.json")?).ok()?).ok()?;
     let [x, y, w, h, maximized] = saved;
-    let rect = geometry::Rect {
-        x,
-        y,
-        width: w.try_into().ok()?,
-        height: h.try_into().ok()?,
-    };
-    if !geometry::is_valid_size(rect.width, rect.height, (690, 450), (32768, 32768)) {
+    let width = w.try_into().ok()?;
+    let height = h.try_into().ok()?;
+    if !geometry::is_valid_size(width, height, (690, 450), (32768, 32768)) {
         return None;
     }
     let area = |monitor: &tauri::Monitor| {
@@ -267,17 +324,22 @@ pub fn restore_window(window: &WebviewWindow) -> Option<()> {
         .iter()
         .map(area)
         .collect::<Vec<_>>();
-    let next = if geometry::intersects_any(rect, &screens) {
-        geometry::restore(rect, geometry::best_work_area(rect, &screens)?, (690, 450))
-    } else {
-        geometry::center_in_work(
-            (rect.width, rect.height),
-            area(&window.primary_monitor().ok()??),
-        )
-    };
+    let primary = area(&window.primary_monitor().ok()??);
+    let (next, should_maximize) = geometry::compute_restore(
+        geometry::Bounds {
+            x: Some(x),
+            y: Some(y),
+            width,
+            height,
+            maximized: maximized != 0,
+        },
+        &screens,
+        Some(primary),
+        (690, 450),
+    );
     let _ = window.set_size(tauri::LogicalSize::new(next.width, next.height));
     let _ = window.set_position(tauri::LogicalPosition::new(next.x, next.y));
-    if maximized != 0 {
+    if should_maximize {
         let _ = window.maximize();
     }
     Some(())

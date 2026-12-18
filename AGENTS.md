@@ -1,0 +1,37 @@
+# 简策（Jance）工程规则
+
+中文沟通。简策是基于 Rust + Tauri v2 + React 的轻量跨平台文件查看与代码审阅工作台（只读优先、单 WebView 多标签/分屏、系统 Git 审阅、本地离线阅读器，不做内置编辑器与重型聊天）。`README.md` 仅保留面向用户的使用入口与快速上手，工程约定维护在本文件，上游同步规则维护在 `UPSTREAM.md`。
+
+## 三区物理隔离（硬边界，由 `tests/boundaries.test.ts` 守卫）
+
+1. **T3 Code 上游区（只读优先）**：`packages/shared/src/` 与 `apps/web/src/` 除 `jance/` 外（`components/`、`lib/`、`pierre-*.ts`、`index.css` 及声明垫片）。
+   - `third-party/t3code/upstream.json` 的 `files`（20 项）保持零改动，由 `pnpm sync:t3` 自动三方合并。
+   - `watch` 仅盯重型阅读器算法核心（`PdfViewer` / `DelimitedTablePreview` / `MermaidViewer` / `Icons`），通过 props 注入文案、快捷键与查找函数。
+   - **严禁** `components/` 或任何上游文件反向 `import ~/jance/*` 或 `@tauri-apps/*`；严禁把自研组件放入上游目录。
+2. **`tauri-kit` 公共基座（只同步不魔改）**：`apps/web/src/jance/kit/` 与 `src-tauri/src/kit/`。
+   - 通过 `tauri-kit` 的 `sync.mjs check/apply --tracked` 维护，窗口骨架、顶栏右上角工具组、设置面板、弹窗动画与窗口恢复直接复用 `.kit-*` 原语，仅在宿主追加业务项。
+3. **Jance 自研业务区**：
+   - 前端 `apps/web/src/jance/` 按 UI 域集中为 6 个扁平目录：`core/`（状态/IPC/路由/偏好/快捷键/i18n）、`shell/`（顶栏/标签/工具栏/搜索/设置）、`explorer/`（左右抽屉/树/面包屑/OpenIn）、`git/`（多文件 Diff/提交同步）、`viewers/`（格式调度与非 T3 阅读器）、`styles/`（外壳样式）。
+   - 后端 `src-tauri/src/` 负责窗口与外部打开路由、精确路径授权、流式/分片读取、`jance-media` 协议、系统 Git CLI、防抖监听、搜索与 macOS Dock 菜单。
+
+## 核心铁律
+
+1. **视觉与交互克制**：
+   - 严格双层外壳：Layer 1（`40px` 紧凑顶栏：红绿灯/品牌/自适应工作区胶囊/标签/+，右上角统一为 `tauri-kit` `[侧栏 ◧/◨] [分屏] [设置]`）；Layer 2（`36px` 纯上下文栏：左仅放路径或分支范围，右仅放当前内容操作，无标签空态不占位）。
+   - 抽屉默认停靠左侧、贴齐 `y = 40px`（`36px` 树栏头与内容区 Layer 2 平齐），可在设置切换左/右侧；布局控件永不混入 Layer 2。
+   - Jance 中性灰、扁平 `1px` 边框与纯图标 + Tooltip 仅锁在自研外壳；严禁覆盖 T3/Pierre 阅读器、Diff 与文件树原生配色。
+2. **性能与工程卫生**：
+   - 重型阅读器、文件树、Diff 工作区、设置与快速搜索均走懒加载，保持冷启动入口精简；Rust 批量 Git Diff 使用受限并行 `std::thread::scope`，Release 启用 `lto = "thin"` 与符号剥离。
+   - 删功能同步清理对应 CSS、测试与清单项，不留死代码或冗余包装；不引入未经评审的重量级依赖，第三方组件保留完整许可声明。
+3. **安全与隐私边界**：
+   - 单独打开文件绝不授权父目录；外部文件标签受窗口会话上限与精确路径校验；Git 切换分支、提交、拉取（仅快进）、推送均须经 Rust 校验与系统弹窗确认，绝不自动 stash/reset/强推。
+   - 测试与 QA 仅操作临时目录与临时仓库，绝不改动真实仓库；私有配置不入库，代码与文档不含本机用户路径、密钥、内网 IP 或真实邮箱。
+4. **诚实验收**：提交或发版前必须通过全量自动化检查与隐私门禁，桌面视觉、窗口、Dock 与安装签名变更须实机验证并清理临时进程。
+
+## 常用验证与发布命令
+
+- 全量门禁（隐私 + 前端单测与边界测试 + 构建 + Rust 格式/Clippy/单测）：`bash scripts/check.sh`
+- 仅隐私与防泄露扫描：`node scripts/check-public.mjs`
+- 上游检查与同步：`pnpm sync:t3 --check` / `pnpm sync:t3`
+- macOS 本地打包（可加 `--unsigned` / `--dmg` / `--skip-install`）：`bash scripts/build-macos.sh`
+- GitHub CI 与自动发版：`.github/workflows/ci.yml` 与 `.github/workflows/release.yml` 已完整内置门禁、macOS（Apple Silicon `.dmg` + `.app.tar.gz`）与 Windows（x64 NSIS + MSI）构建、`SHA256SUMS.txt`、`latest.json` 及 GitHub Release 发布；默认仅保留 `workflow_dispatch` 手动触发，取消文件顶部触发注释即可开启自动 CI 与 `v*` 标签自动发版。

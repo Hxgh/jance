@@ -2,6 +2,7 @@
   "app": {
     "windows": [
       {
+        "label": "main",
         "title": "Jance",
         "width": 1160,
         "height": 760,

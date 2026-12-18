@@ -24,8 +24,9 @@
 }
 
 .delimited-table [data-match] {
-  background: color-mix(in srgb, var(--primary) 14%, transparent);
-  box-shadow: inset 0 0 0 1px var(--primary);
+  background: var(--selection);
+  outline: 1px solid var(--muted-foreground);
+  outline-offset: -1px;
 }
 
 .reader-host:has(> .reader-find):has(.delimited-table) {

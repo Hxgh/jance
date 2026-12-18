@@ -1,8 +1,8 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { hasSource, previewKind } from "../apps/web/src/components/files/filePreviewMode.ts";
-import { safeDiagram } from "../apps/web/src/components/files/mermaidSource.ts";
-import { findCell } from "../apps/web/src/components/files/tableFind.ts";
+import { hasSource, previewKind } from "../apps/web/src/jance/viewers/filePreviewMode.ts";
+import { safeDiagram } from "../apps/web/src/jance/viewers/mermaidSource.ts";
+import { findCell } from "../apps/web/src/jance/viewers/tableFind.ts";
 import { filePreviewKind } from "../packages/shared/src/filePreview.ts";
 import { parseDelimitedPreview } from "../packages/shared/src/delimitedPreview.ts";
 

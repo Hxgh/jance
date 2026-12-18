@@ -1,13 +1,28 @@
-export function translator(
-  messages: Record<string, Record<string, string>>,
-  choice: string, system: readonly string[], fallback: string,
+export function resolveLocale(
+  choice: string,
+  system: readonly string[],
+  locales: readonly string[],
+  fallback: string,
 ) {
-  const locales = Object.keys(messages);
   for (const tag of choice === "system" ? system : [choice]) {
     const lang = tag.toLowerCase();
     const exact = locales.find(k => k.toLowerCase() === lang);
-    const key = exact ?? locales.find(k => k.split("-")[0].toLowerCase() === lang.split("-")[0]);
-    if (key) return (id: string) => messages[key][id] ?? messages[fallback]?.[id] ?? id;
+    const matched = exact ?? locales.find(k => k.split("-")[0].toLowerCase() === lang.split("-")[0]);
+    if (matched) return matched;
   }
-  return (id: string) => messages[fallback]?.[id] ?? id;
+  return fallback;
+}
+
+export function translator(
+  messages: Record<string, Record<string, string>>,
+  choice: string,
+  system: readonly string[],
+  fallback: string,
+) {
+  const key = resolveLocale(choice, system, Object.keys(messages), fallback);
+  return (id: string) => messages[key]?.[id] ?? messages[fallback]?.[id] ?? id;
+}
+
+export function interpolate(template: string, vars: Record<string, string | number>) {
+  return template.replace(/\{(\w+)\}/g, (_, k) => String(vars[k] ?? `{${k}}`));
 }

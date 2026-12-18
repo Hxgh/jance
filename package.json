@@ -1,13 +1,16 @@
 {
   "name": "jance",
-  "version": "0.4.0",
+  "version": "0.6.1",
   "private": true,
   "type": "module",
   "scripts": {
     "dev": "vite",
+    "typecheck": "tsc --noEmit",
     "build": "tsc --noEmit && vite build --logLevel warn",
     "tauri": "tauri",
     "sync:t3": "node scripts/sync-t3.mjs",
+    "check:public": "node scripts/check-public.mjs",
+    "check": "bash scripts/check.sh",
     "test": "node --experimental-strip-types --test tests/*.test.ts"
   },
   "dependencies": {

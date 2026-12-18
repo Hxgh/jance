@@ -2,11 +2,90 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { FileTree } from "@pierre/trees";
 import { getSingularPatch, getSharedHighlighter } from "@pierre/diffs";
-import { activeTab, initial, reduce, inGroup } from "../apps/web/src/jance/tabs.ts";
+import { activeTab, initial, reduce, inGroup, stripTabs } from "../apps/web/src/jance/core/tabs.ts";
 import { READABLE_LIGHT_THEME_NAME } from "../apps/web/src/lib/readableSyntaxTheme.ts";
 import { T3_PIERRE_ICONS } from "../apps/web/src/pierre-icons.ts";
-import { affects, all, directories, Updates } from "../apps/web/src/jance/updates.ts";
-import { remember, restore } from "../apps/web/src/jance/session.ts";
+import { affects, all, directories, Updates } from "../apps/web/src/jance/core/updates.ts";
+import { remember, restore } from "../apps/web/src/jance/core/session.ts";
+import { addExternalTab, routeExternalOpen, windowDocuments, withWindowDocuments, type WindowModel } from "../apps/web/src/jance/core/workspace.ts";
+
+test("review is a non-closable first tab only in Git panes, including split and merge", () => {
+  let state = reduce(initial, { type:"open", path:"main.rs" });
+  state = reduce(state, { type:"pin", id:1 });
+  assert.deepEqual(stripTabs(state,0,false).map(t => t.kind), ["file"]);
+  assert.deepEqual(stripTabs(state,0,true).map(t => t.kind), ["review","file"]);
+  assert.equal(activeTab(state).kind,"file");
+  state = reduce(state, { type:"review", group:0 });
+  const review = activeTab(state);
+  assert.equal(review.kind,"review");
+  assert.equal(reduce(state, { type:"close", id:review.id }),state);
+  assert.equal(reduce(state, { type:"review", group:0 }),state);
+  state = reduce(state, { type:"toggle" });
+  state = reduce(state, { type:"open", path:"main.rs", staged:true, destination:{group:1} });
+  assert.equal(activeTab(state,0).kind,"review");
+  assert.equal(activeTab(state,1).kind,"diff");
+  state = reduce(state, { type:"closeAll", id:activeTab(state,1).id });
+  assert.equal(activeTab(state,1).kind,"review");
+  assert.equal(state.closed.length,1);
+  state = reduce(state, { type:"merge" });
+  assert.equal(state.tabs.filter(tab => tab.kind === "review").length,1);
+  // Exiting review returns to the remaining file without adding to closed history, keeping review in stripTabs.
+  const exited = reduce(state, { type:"exitReview", group:0 });
+  assert.equal(activeTab(exited)?.page.path, "main.rs");
+  assert.equal(exited.closed.length, state.closed.length);
+  assert.deepEqual(stripTabs(exited,0,true).map(t => t.kind), ["review","file"]);
+  // Exiting review when it is the only open tab returns cleanly to the empty folder view.
+  const reviewOnly = reduce(initial, { type:"review", group:0 });
+  assert.equal(activeTab(reduce(reviewOnly, { type:"exitReview", group:0 })), undefined);
+  state = reduce(state, { type:"removeReviews" });
+  assert.equal(activeTab(state)?.page.path,"main.rs");
+});
+
+test("external documents survive folder switches without leaking folder tabs or reviving closed documents", () => {
+  const project = { id:1, name:"one", root:"/one", file:false, vscode:false, updates:new Updates(), openExtensions:[] };
+  let one = reduce(initial, { type:"open", path:"one.rs" });
+  one = reduce(one, { type:"open", path:"/tmp/note.md" });
+  const doc = activeTab(one);
+  doc.page.position.top = 321;
+  let two = reduce(initial, { type:"open", path:"two.ts" });
+  two = reduce(two, { type:"open", path:"other.ts" });
+  two = withWindowDocuments(two, windowDocuments(project, one));
+  assert.deepEqual(two.tabs.map(tab => tab.page.path), ["two.ts","other.ts","/tmp/note.md"]);
+  assert.equal(activeTab(two).page.path, "other.ts");
+  assert.equal(new Set(two.tabs.map(tab => tab.id)).size,3);
+  const shared = two.tabs.at(-1)!;
+  assert.equal(shared.page.position.top,321);
+  shared.page.position.top = 654;
+  one = withWindowDocuments(one, windowDocuments(project, two));
+  assert.equal(activeTab(one).page.position.top,654);
+  two = reduce(two, { type:"close", id:shared.id });
+  one = withWindowDocuments(one, windowDocuments(project, two));
+  assert.deepEqual(one.tabs.map(tab => tab.page.path),["one.rs"]);
+});
+
+test("a standalone document adopts its real path when a folder joins its window", () => {
+  const project = { id:1, name:"note.md", root:"/tmp/note.md", file:true, vscode:false, updates:new Updates(), openExtensions:[] };
+  const single = reduce(initial, { type:"open", path:project.name });
+  const session = withWindowDocuments(initial,windowDocuments(project,single));
+  assert.equal(activeTab(session).page.path,project.root);
+  assert.equal(activeTab(single).page.path,project.name);
+});
+
+test("external OS opens route into an existing workspace or standalone document window", () => {
+  const project = { id:1, name:"repo", root:"/work/repo", file:false, vscode:false, updates:new Updates(), openExtensions:[] };
+  const windows: WindowModel[] = [
+    { workspaces:[project], activeWorkspaceId:1, externalTabs:[] },
+    { workspaces:[], externalTabs:[{ id:"external:/tmp/a", path:"/tmp/a" }] },
+  ];
+  assert.equal(routeExternalOpen("/work/repo/src/main.ts", windows, 0).kind, "workspace");
+  assert.equal(routeExternalOpen("/work/repo/src/main.ts", windows, 0, "newWindow").kind, "newWindow");
+  assert.equal(routeExternalOpen("/work/repo/src/main.ts", windows, 0, "activeWindow").kind, "document");
+  assert.equal(routeExternalOpen("/tmp/new.txt", windows, 0).kind, "document");
+  assert.equal(routeExternalOpen("/tmp/new.txt", windows, 0, "newWindow").kind, "newWindow");
+  const added = addExternalTab(windows[0], "/tmp/new.txt");
+  assert.equal(added.externalTabs.length, 1);
+  assert.equal(addExternalTab(added, "/tmp/new.txt").externalTabs.length, 1);
+});
 
 test("pinning keeps previews, restricts reordering and protects against bulk close", () => {
   let state = reduce(initial, { type: "open", path: "one" });
@@ -45,11 +124,14 @@ test("saved views restore splits, pins and positions by workspace, not by projec
     session = reduce(session, { type:"pin", id:1 });
     session = reduce(session, { type:"open", path:"README.md", destination:{ group:1 } });
     session.tabs[0].page.position.top = 672;
-    const view = {session, width:225, sidebar:false};
+    const view = {session, sidebar:false};
     remember(project.root, view);
     assert.deepEqual(restore(project),view);
     assert.equal(restore({...project,root:"/b/demo"}).session.tabs.length,0);
     const key = [...data.keys()][0];
+    // Legacy persisted snapshots containing width still restore cleanly.
+    data.set(key, JSON.stringify({ ...view, width:225 }));
+    assert.deepEqual(restore(project), view);
     const { page:left } = session.tabs[0], { page:right } = session.tabs[1];
     data.set(key, JSON.stringify({ ...view, session: { tabs:[{ kind:"file",left,right,id:1,ratio:33 }],
       nextId:2, recent:[1], closed:[] } }));
@@ -57,6 +139,15 @@ test("saved views restore splits, pins and positions by workspace, not by projec
     assert.equal(activeTab(upgraded, 0)?.page.position.top, 672);
     assert.equal(activeTab(upgraded, 1)?.page.path, "README.md");
     assert.equal(upgraded.ratio, 33);
+    const folder = { kind:"folder", page:{path:"",position:{top:0,pages:[0]}}, id:3, group:0 };
+    data.set(key, JSON.stringify({ ...view, session:{ ...session, tabs:[...session.tabs, folder], nextId:4, recent:[3,2,1] } }));
+    assert.deepEqual(restore(project).session.tabs, session.tabs);
+    assert.deepEqual(restore(project).session.recent, [2,1]);
+    data.set(key, JSON.stringify({ ...view, session:{ ...session, tabs:[folder,session.tabs[1]], recent:[3,2] } }));
+    assert.equal(activeTab(restore(project).session,0)?.page.path,"README.md");
+    data.set(key, JSON.stringify({ ...view, session:{ ...session, tabs:[folder], recent:[3] } }));
+    assert.equal(restore(project).session.tabs.length,0);
+    assert.ok(restore(project).sidebar);
     const external = reduce(session, {type:"open", path:"/tmp/single.txt"});
     remember(project.root, { ...view, session:external });
     assert.equal(restore(project).session.tabs.length,2);

@@ -1,5 +1,7 @@
 use crate::workspace::validate;
+mod actions;
 mod operations;
+pub use actions::{action, action_info, ActionInfo};
 pub use operations::{checkout_info, switch_branch, worktree_path, CheckoutInfo};
 #[cfg(test)]
 mod tests;
@@ -11,9 +13,23 @@ use std::{
 
 #[derive(serde::Serialize, Debug)]
 pub struct Change {
-    path: String,
-    status: char,
-    staged: bool,
+    pub path: String,
+    pub status: char,
+    pub staged: bool,
+}
+
+/// A bounded, render-ready diff entry used by the multi-file review surface.
+/// Errors are kept per file so a binary, conflicted, or oversized file does not
+/// prevent the remaining changes from being displayed.
+#[derive(serde::Serialize, Debug)]
+pub struct DiffFile {
+    pub path: String,
+    pub status: char,
+    pub staged: bool,
+    pub additions: u32,
+    pub deletions: u32,
+    pub patch: Option<String>,
+    pub error: Option<String>,
 }
 
 #[derive(serde::Serialize, Debug)]
@@ -56,15 +72,14 @@ const PATCH_FLAGS: &[&str] = &[
 ];
 
 // No shell, optional index writes, user-defined diff tools or interactive prompts.
-fn git(root: &Path, args: &[&str], limit: usize) -> Result<String, String> {
+fn git_command(root: &Path) -> Command {
     let mut cmd = Command::new("git");
     #[cfg(windows)]
     {
         use std::os::windows::process::CommandExt;
         cmd.creation_flags(0x08000000);
     }
-    let mut child = cmd
-        .current_dir(root)
+    cmd.current_dir(root)
         .env_remove("GIT_DIR")
         .env_remove("GIT_COMMON_DIR")
         .env_remove("GIT_WORK_TREE")
@@ -77,9 +92,14 @@ fn git(root: &Path, args: &[&str], limit: usize) -> Result<String, String> {
             "-c",
             "core.fsmonitor=false",
         ])
-        .args(args)
         .stdin(Stdio::null())
-        .stderr(Stdio::null())
+        .stderr(Stdio::null());
+    cmd
+}
+
+fn git(root: &Path, args: &[&str], limit: usize) -> Result<String, String> {
+    let mut child = git_command(root)
+        .args(args)
         .stdout(Stdio::piped())
         .spawn()
         .map_err(|_| "noGit")?;
@@ -194,6 +214,102 @@ pub fn patch(root: &Path, path: &str, staged: bool) -> Result<String, String> {
     check_patch(git(root, &args, 1024 * 1024)?)
 }
 
+/// Collect patches and line statistics for a bounded set of changed files.
+/// Git worktrees can contain tens of thousands of paths; the UI intentionally
+/// receives at most 500 entries and each patch remains subject to `check_patch`.
+pub fn batch_patches(root: &Path, scope: Option<(&str, &str)>) -> Result<Vec<DiffFile>, String> {
+    let (scope, staged) = match scope {
+        Some(("staged", "")) => (None, Some(true)),
+        Some(("unstaged", "")) => (None, Some(false)),
+        _ => (scope, None),
+    };
+    // Resolve a commit and its parent once for the entire review, not per file.
+    let target = scope
+        .map(|(kind, reference)| resolve_compare(root, kind, reference))
+        .transpose()?;
+    let mut changes = match &target {
+        Some(target) => comparison_entries(root, target)?,
+        None => changes(root)?,
+    };
+    if let Some(staged) = staged {
+        changes.retain(|change| change.staged == staged);
+    }
+    if changes.len() > 500 {
+        return Err("large".into());
+    }
+    let collect_one = |change: &Change| -> DiffFile {
+        let path = change.path.clone();
+        let patch_result = match &target {
+            None if change.status == '?' => Ok(String::new()),
+            None if change.status == 'U' => Err("conflict".into()),
+            Some(target) => comparison_patch(root, target, &path),
+            None => patch(root, &path, change.staged),
+        };
+        match patch_result {
+            Ok(text) => {
+                let (additions, deletions) = patch_stats(&text);
+                DiffFile {
+                    path,
+                    status: change.status,
+                    staged: change.staged,
+                    additions,
+                    deletions,
+                    patch: if text.is_empty() { None } else { Some(text) },
+                    error: None,
+                }
+            }
+            Err(error) => DiffFile {
+                path,
+                status: change.status,
+                staged: change.staged,
+                additions: 0,
+                deletions: 0,
+                patch: None,
+                error: Some(error),
+            },
+        }
+    };
+    if changes.len() < 4 {
+        return Ok(changes.iter().map(collect_one).collect());
+    }
+    let workers = std::thread::available_parallelism()
+        .map(|n| n.get())
+        .unwrap_or(4)
+        .min(8)
+        .min(changes.len());
+    let next = std::sync::atomic::AtomicUsize::new(0);
+    let mut results: Vec<Option<DiffFile>> = (0..changes.len()).map(|_| None).collect();
+    let slots = std::sync::Mutex::new(&mut results);
+    let changes_ref = &changes;
+    let collect_ref = &collect_one;
+    std::thread::scope(|scope| {
+        for _ in 0..workers {
+            scope.spawn(|| loop {
+                let idx = next.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+                if idx >= changes_ref.len() {
+                    break;
+                }
+                let item = collect_ref(&changes_ref[idx]);
+                slots.lock().unwrap()[idx] = Some(item);
+            });
+        }
+    });
+    Ok(results.into_iter().flatten().collect())
+}
+
+fn patch_stats(patch: &str) -> (u32, u32) {
+    let mut additions: u32 = 0;
+    let mut deletions: u32 = 0;
+    for line in patch.lines().skip_while(|line| !line.starts_with("@@ ")) {
+        if line.starts_with('+') {
+            additions = additions.saturating_add(1);
+        } else if line.starts_with('-') {
+            deletions = deletions.saturating_add(1);
+        }
+    }
+    (additions, deletions)
+}
+
 pub fn current_branch(root: &Path) -> Result<String, String> {
     Ok(git(root, &["branch", "--show-current"], 65536)?
         .trim_end_matches(['\r', '\n'])
@@ -247,7 +363,11 @@ pub fn history(root: &Path) -> Result<History, String> {
     while let Some(id) = fields.next() {
         let subject = fields.next().ok_or("gitError")?;
         let author = fields.next().ok_or("gitError")?;
-        let time = fields.next().ok_or("gitError")?.parse().map_err(|_| "gitError")?;
+        let time = fields
+            .next()
+            .ok_or("gitError")?
+            .parse()
+            .map_err(|_| "gitError")?;
         commits.push(Commit {
             id: id.into(),
             subject: subject.into(),
@@ -264,6 +384,10 @@ pub fn history(root: &Path) -> Result<History, String> {
 
 pub fn compare_changes(root: &Path, kind: &str, reference: &str) -> Result<Vec<Change>, String> {
     let target = resolve_compare(root, kind, reference)?;
+    comparison_entries(root, &target)
+}
+
+fn comparison_entries(root: &Path, target: &Compare) -> Result<Vec<Change>, String> {
     let raw = target.run(root, NAME_STATUS_FLAGS, ".", 2 * 1024 * 1024)?;
     let mut fields = raw.split_terminator('\0');
     let mut entries = Vec::new();
@@ -291,11 +415,15 @@ pub fn compare_patch(
     reference: &str,
     path: &str,
 ) -> Result<String, String> {
+    let target = resolve_compare(root, kind, reference)?;
+    comparison_patch(root, &target, path)
+}
+
+fn comparison_patch(root: &Path, target: &Compare, path: &str) -> Result<String, String> {
     if path.contains('\0') {
         return Err("read".into());
     }
     validate(path)?;
-    let target = resolve_compare(root, kind, reference)?;
     let patch = target.run(root, PATCH_FLAGS, path, 1024 * 1024)?;
     check_patch(patch)
 }

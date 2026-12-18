@@ -43,5 +43,9 @@ export default defineConfig({
   resolve: { alias: { "~": decodeURIComponent(new URL("./apps/web/src", import.meta.url).pathname).replace(/^\/(\w:)/, "$1") } },
   clearScreen: false,
   server: { port: 1420, strictPort: true, watch: { ignored: ["**/src-tauri/**"] } },
-  build: { target: ["es2022", "safari16.4"] },
+  build: {
+    target: ["es2022", "safari16.4"],
+    // Bundled offline: BetterOffice's largest lazy reader module is ~1.67 MB.
+    chunkSizeWarningLimit: 1700,
+  },
 });

@@ -1,0 +1,93 @@
+import { useEffect, useLayoutEffect, useMemo, useRef } from "react";
+import { FolderOpen } from "lucide-react";
+import { getSingularPatch, type CodeViewItem } from "@pierre/diffs";
+import type { CodeViewHandle } from "@pierre/diffs/react";
+import { StyledDiffCodeView } from "~/components/diffs/StyledDiffCodeView";
+import { DiffFileStatus } from "./DiffFileStatus";
+import { diffItemId } from "./diffFileTree.logic";
+import { useCodeViewFileReveal } from "./useCodeViewFileReveal";
+import { useDiffThemeName } from "~/lib/diffRendering";
+import { PREFERRED_HIGHLIGHTER } from "~/lib/syntaxHighlighting";
+import { useRenderedAppearance } from "~/hooks/useTheme";
+import type { Change, DiffFile } from "../core/bridge";
+import { useMessages } from "../core/i18n";
+import { matchShortcut } from "../core/shortcuts";
+
+type Props = {
+  files:readonly DiffFile[]; version:number; diffStyle:"unified" | "split"; wrap:boolean; whitespace:boolean;
+  current:boolean; showScope:boolean; blocked:boolean; collapsed:ReadonlySet<string>; reveal?:{ id:string };
+  toggle:(id:string) => void; onDiff:(file:Change) => void;
+  onOpenFile?:(path:string) => void; onStage?:(file:DiffFile) => void; onExitReview?:() => void;
+};
+
+// Only the display copy gets markers. Git headers, hunk coordinates and the
+// original patch used by the single-file reader stay untouched.
+const mark = (line:string) => line.replaceAll(" ", "·").replaceAll("\t", "→\t");
+
+export function MultiFileDiffPanel({ files, version, diffStyle, wrap, whitespace, current, showScope, blocked,
+  collapsed, reveal, toggle, onDiff, onOpenFile, onStage, onExitReview }:Props) {
+  const t = useMessages();
+  const themeType = useRenderedAppearance();
+  const theme = useDiffThemeName(themeType);
+  const viewer = useRef<CodeViewHandle<undefined, undefined>>(null);
+  const scrollTo = useCodeViewFileReveal(viewer);
+  const parsed = useMemo(() => {
+    const headers = new Map<string, DiffFile>();
+    const items:CodeViewItem<undefined>[] = files.map(file => {
+      const id = diffItemId(file);
+      headers.set(id, file);
+      if (file.patch && !file.error) {
+        try {
+          const diff = getSingularPatch(file.patch);
+          const fileDiff = whitespace ? { ...diff, additionLines:diff.additionLines.map(mark),
+            deletionLines:diff.deletionLines.map(mark) } : diff;
+          return { id, type:"diff", fileDiff };
+        } catch {
+          headers.set(id, { ...file, error:"gitError" });
+        }
+      }
+      // A collapsed file item keeps status-only rows addressable by the
+      // same virtual scroll API as normal patches, in the same order.
+      return { id, type:"file", file:{ name:file.path, contents:"" }, collapsed:true };
+    });
+    return { headers, items };
+  }, [files, whitespace]);
+  const items = useMemo(() => parsed.items.map(item => {
+    const folded = item.type === "file" || collapsed.has(item.id);
+    return { ...item, collapsed:folded, version:version * 4 + Number(whitespace) * 2 + Number(folded) };
+  }), [parsed, collapsed, version, whitespace]);
+  useLayoutEffect(() => {
+    if (reveal) scrollTo(reveal.id);
+  }, [reveal, scrollTo]);
+  useEffect(() => {
+    if (!current) return;
+    const find = (event:KeyboardEvent) => {
+      if (matchShortcut(event, "reader") !== "find" || !viewer.current) return;
+      event.preventDefault();
+      viewer.current.openSearch();
+    };
+    window.addEventListener("keydown", find);
+    return () => window.removeEventListener("keydown", find);
+  }, [current]);
+
+  const barLabels = `[data-indicators="bars"] [data-line][data-line-type="change-deletion"]::before { content: "" / ${JSON.stringify(t("removed"))}; }
+[data-indicators="bars"] [data-line][data-line-type="change-addition"]::before { content: "" / ${JSON.stringify(t("added"))}; }`;
+  if (!items.length) return <div className="message">
+    <span>{t("clean")}</span>
+    {onExitReview && <button type="button" className="open-folder" onClick={onExitReview}><FolderOpen />{t("browse")}</button>}
+  </div>;
+  return <StyledDiffCodeView viewerRef={viewer} items={items} className="multi-file-diff min-h-0 flex-1 overflow-auto"
+    renderCustomHeader={item => {
+      const file = parsed.headers.get(item.id);
+      if (!file) return null;
+      return <DiffFileStatus file={file} collapsed={!!item.collapsed} blocked={blocked} showScope={showScope}
+        toggle={item.type === "diff" ? () => toggle(item.id) : undefined}
+        onDiff={() => onDiff(file)}
+        onOpen={onOpenFile && file.status !== "D" ? () => onOpenFile(file.path) : undefined}
+        onToggleStage={onStage && (() => onStage(file))} />;
+    }}
+    unsafeCSSExtra={`[data-diff] { transition: none; } [data-diffs-header] { padding-inline: 0 !important; }\n${barLabels}`}
+    options={{ themeType, theme, diffStyle, overflow:wrap ? "wrap" : "scroll", disableFileHeader:false,
+      diffIndicators:"bars", preferredHighlighter:PREFERRED_HIGHLIGHTER }} />;
+}
+

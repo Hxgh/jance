@@ -1,6 +1,6 @@
 [package]
 name = "jance"
-version = "0.4.0"
+version = "0.6.1"
 edition = "2021"
 rust-version = "1.90"
 
@@ -26,8 +26,13 @@ serde = { version = "1", features = ["derive"] }
 
 [target.'cfg(target_os = "macos")'.dependencies]
 objc2 = "0.6"
-objc2-app-kit = { version = "0.3", default-features = false, features = ["NSWindow", "NSToolbar"] }
+objc2-app-kit = { version = "0.3", default-features = false, features = ["NSWindow", "NSToolbar", "NSApplication", "NSMenu", "NSMenuItem", "NSResponder"] }
 objc2-foundation = "0.3"
 
 [dev-dependencies]
 tempfile = "3"
+
+[profile.release]
+lto = "thin"
+codegen-units = 1
+strip = "symbols"

@@ -14,8 +14,23 @@ pub struct Windows(Mutex<HashMap<String, Arc<WindowState>>>);
 #[derive(Default)]
 pub struct WindowState {
     pub incoming: Mutex<VecDeque<Request>>,
+    pub external: crate::workspace::ExternalFiles,
     workspaces: Mutex<HashMap<u64, Arc<Workspace>>>,
     pub search: AtomicU64,
+}
+
+impl Windows {
+    /// Snapshot workspace roots for external-file routing.  The returned
+    /// states are Arc-backed so callers may inspect them without holding the
+    /// global map lock while filesystem validation runs.
+    pub fn snapshot(&self) -> Vec<(String, Arc<WindowState>)> {
+        self.0
+            .lock()
+            .unwrap()
+            .iter()
+            .map(|(label, state)| (label.clone(), state.clone()))
+            .collect()
+    }
 }
 
 impl Windows {
@@ -50,7 +65,24 @@ impl WindowState {
     }
     pub fn reset(&self) {
         self.workspaces.lock().unwrap().clear();
+        self.external.lock().unwrap().clear();
         self.search.fetch_add(1, Ordering::Relaxed);
+    }
+
+    pub fn workspace_snapshot(&self) -> Vec<(u64, std::path::PathBuf, bool)> {
+        self.workspaces
+            .lock()
+            .unwrap()
+            .iter()
+            .filter_map(|(id, workspace)| {
+                let (current, root) = workspace.current()?;
+                if current != *id {
+                    return None;
+                }
+                let folder = root.is_dir();
+                Some((*id, root, folder))
+            })
+            .collect()
     }
 }
 
@@ -65,6 +97,7 @@ pub fn workspace(window: &WebviewWindow, id: u64) -> Result<Arc<Workspace>, Stri
 #[tauri::command]
 pub fn close_project(window: WebviewWindow, id: u64) {
     state(&window).close(id);
+    crate::dock::close(&window, id);
 }
 
 #[tauri::command]
@@ -92,8 +125,10 @@ pub fn create(app: &tauri::AppHandle, request: Option<Request>) -> Result<(), St
         .and_then(|builder| builder.visible(false).build())
         .and_then(|window| {
             #[cfg(target_os = "macos")]
-            crate::macos::unified(&window)?;
+            crate::macos::unified_compact(&window)?;
             window.show()?;
+            #[cfg(target_os = "macos")]
+            crate::macos::refresh(&window);
             window.set_focus()
         });
     result.map_err(|_| {

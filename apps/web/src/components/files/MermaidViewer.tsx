@@ -1,8 +1,6 @@
 import DOMPurify from "dompurify";
 import type { DiagramType } from "pele/lazy";
 import { use, useCallback, useState } from "react";
-import { useMessages } from "~/jance/i18n";
-import { safeDiagram } from "./mermaidSource";
 
 // Adapted from T3 Code's MermaidDiagram: share the loader across panes.
 type Pele = typeof import("pele/lazy");
@@ -60,11 +58,10 @@ function sanitizeDiagramSvg(svg: string): Node {
 }
 
 
-export default function MermaidViewer({ text }: { text: string }) {
-  const t = useMessages();
+export default function MermaidViewer({ text, allowed = true, errorLabel }: { text: string; allowed?: boolean; errorLabel: string }) {
   const [failed, fail] = useState(false);
   const source = text.trim();
-  const core = safeDiagram(text) ? use(loadCore()) : null;
+  const core = allowed ? use(loadCore()) : null;
   const type = core?.status === "loaded" ? detectDiagramType(core.pele, source) : null;
   const load = core?.status === "loaded" && type ? use(loadDiagramType(core.pele, type)) : null;
   const mount = useCallback((container: HTMLDivElement | null) => {
@@ -78,7 +75,7 @@ export default function MermaidViewer({ text }: { text: string }) {
     } catch { fail(true); }
   }, [load, source]);
   if (failed || load?.status !== "loaded") {
-    return <div role="alert" className="message">{t("diagramError")}</div>;
+    return <div role="alert" className="message">{errorLabel}</div>;
   }
   return <div className="scroll-view mermaid-view">
     <div className="flex w-full justify-center" ref={mount} />

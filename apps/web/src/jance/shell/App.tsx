@@ -1,0 +1,506 @@
+import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useReducer, useRef, useState } from "react";
+import { getCurrentWindow } from "@tauri-apps/api/window";
+import { AppWindow, Check, ChevronDown, Columns2, File, FilePlus2, Folder, FolderOpen, History, PanelLeft, PanelRight, PanelRightClose, Plus, Search, Settings2, X } from "lucide-react";
+import { Button } from "~/components/ui/button";
+import { Menu, MenuItem, MenuPopup, MenuTrigger } from "~/components/ui/menu";
+import { Tooltip } from "~/components/ui/tooltip";
+import { FileExplorerPane } from "../explorer/FileExplorerPane";
+import FilePreviewPanel from "../viewers/FilePreviewPanel";
+import { useWindowTheme } from "~/hooks/useTheme";
+import { activateProject, chooseProject, closeProject, gitChanges, historyActivate, historyList, newWindow, updateDock, type Change, type HistoryEntry, type Project } from "../core/bridge";
+import { activeTab, isExternal, other, reduce, stripTabs, type Destination, type Group, type Tab } from "../core/tabs";
+import { dropDestination, useDrops } from "../core/drop";
+import { remember, restore, type Snapshot } from "../core/session";
+import { windowDocuments, withWindowDocuments } from "../core/workspace";
+import { useDrawerSide, type DrawerSide } from "../core/layout";
+import { setupWindowChrome } from "../kit/panel";
+import { TabStrip } from "./TabStrip";
+import { CommitDialog, useGitActions } from "../git/CommitMenu";
+import { matchShortcut, useShortcuts } from "../core/shortcuts";
+import { errorMessage, Language, messages, useMessages } from "../core/i18n";
+
+const FileBrowserPanel = lazy(() => import("../explorer/FileBrowserPanel").then(m => ({ default: m.FileBrowserPanel })));
+const DiffWorkspace = lazy(() => import("../git/DiffWorkspace").then(m => ({ default: m.DiffWorkspace })));
+const SettingsDialog = lazy(() => import("./SettingsDialog").then(m => ({ default: m.SettingsDialog })));
+const Finder = lazy(() => import("./Finder").then(m => ({ default: m.Finder })));
+const Switcher = lazy(() => import("./Switcher").then(m => ({ default: m.Switcher })));
+function BrandMark() {
+  return <svg className="brand" viewBox="0 0 64 64" fill="currentColor" aria-hidden="true">
+    <polygon points="8,14.5 21,9.5 21,49.5 8,54.5" />
+    <polygon points="25.5,9.5 38.5,14.5 38.5,54.5 25.5,49.5" />
+    <polygon points="43,14.5 56,9.5 56,49.5 43,54.5" />
+  </svg>;
+}
+
+const mac = /Mac/.test(navigator.platform);
+
+type OpenMode = "startup" | "incoming" | "separate";
+type Opened = { project: Project; paths: string[]; destination?: Destination; focusPath?:string };
+export type Collection = {
+  items: Project[];
+  active?: Project;
+  select: (project: Project, path?: string | null) => void;
+  close: (project: Project) => void;
+  add: () => void;
+};
+const views = new WeakMap<Project, Snapshot>();
+
+export function App() {
+  const documents = useRef<Tab[]>([]);
+  const [locale, setLocale] = useState(localStorage.getItem("language") ?? "system");
+  const [system, setSystem] = useState(navigator.language);
+  const t = useMemo(() => messages(locale), [locale, system]);
+  const [opened, setOpened] = useState<Opened>();
+  const projects = useRef<Project[]>([]);
+  const selected = useRef<Project | undefined>(undefined);
+  const [error, setError] = useState<unknown>();
+  const queue = useRef(Promise.resolve());
+  const select = useCallback((project: Project, path?: string | null) => {
+    selected.current = project;
+    setOpened({ project, paths:[], focusPath:path ?? undefined });
+    void activateProject(project.id).catch(setError);
+  }, []);
+  const close = useCallback((project: Project) => {
+    const index = projects.current.indexOf(project);
+    if (index < 0 || projects.current.length === 1) return;
+    const rest = projects.current.filter(item => item !== project);
+    projects.current = rest;
+    void closeProject(project.id).catch(setError);
+    if (selected.current === project) select(rest.find(item => !item.file) ?? rest[0]);
+    else setOpened({ project:selected.current!, paths:[] });
+  }, [select]);
+  const open = useCallback(function enqueue(file = false, mode?: OpenMode) {
+    queue.current = queue.current.then(async () => {
+      const previous = selected.current;
+      const source = mode === "startup" || mode === "incoming" ? mode : undefined;
+      const next = await chooseProject(previous, file, source, mode === "separate");
+      if (!next) return;
+      const { project, paths } = next;
+      if (next.more) enqueue(false, "incoming");
+      if (project !== previous) {
+        const items = projects.current;
+        const duplicate = items.find(item => item.root === project.root);
+        if (duplicate) {
+          await closeProject(project.id);
+          select(duplicate);
+          return;
+        }
+        projects.current = [...items, project];
+      }
+      const destination = project === previous ? dropDestination(next.position) : undefined;
+      selected.current = project;
+      setOpened({ project, paths, destination });
+      setError(next.skipped ? "skipped" : undefined);
+    }).catch(setError);
+  }, [select]);
+
+  useEffect(() => {
+    const win = getCurrentWindow();
+    let ready = false;
+    const unlisten = win.listen("open-source", () => { if (ready) open(false, "incoming"); });
+    void unlisten.then(() => { ready = true; open(false, "startup"); });
+    const listeners = [
+      unlisten,
+      win.listen("external-change", () => selected.current?.updates.refresh()),
+      win.listen<{mode:string}>("dock-open", ({ payload }) => open(payload.mode === "file")),
+      win.listen<{id:number; path:string | null}>("dock-select", ({ payload }) => {
+        const project = projects.current.find(item => item.id === payload.id);
+        if (project) select(project, payload.path);
+      }),
+    ];
+    const show = (event: Event) => setError((event as CustomEvent).detail);
+    window.addEventListener("file-error", show);
+    return () => { for (const listener of listeners) void listener.then(stop => stop()); window.removeEventListener("file-error", show); };
+  }, [open, select]);
+  useEffect(() => {
+    if (!error) return;
+    const timer = setTimeout(() => setError(undefined), 3600);
+    return () => clearTimeout(timer);
+  }, [error]);
+  useEffect(() => {
+    const change = () => setSystem(navigator.language);
+    const sync = (e:StorageEvent) => { if (e.key === "language") setLocale(e.newValue || "system"); };
+    window.addEventListener("storage", sync);
+    window.addEventListener("languagechange", change);
+    return () => { window.removeEventListener("languagechange", change); window.removeEventListener("storage", sync); };
+  }, []);
+  useLayoutEffect(() => {
+    document.documentElement.lang = t("name") === "简策" ? "zh-CN" : "en";
+  }, [t]);
+
+  const collection = useMemo<Collection>(() => ({
+    items: projects.current, active: opened?.project, select, close, add: () => open(),
+  }), [opened, select, close, open]);
+  const changeLocale = useCallback((value: string) => {
+    localStorage.setItem("language", value);
+    setLocale(value);
+  }, []);
+
+  return <Language.Provider value={t}>
+    <Workbench key={opened?.project.id} documents={documents} project={opened?.project} incoming={opened} open={open} error={error}
+      collection={collection} locale={locale} changeLocale={changeLocale} />
+  </Language.Provider>;
+}
+
+function Workbench({ documents, project, incoming, open, error, locale, changeLocale, collection }: {
+  documents:React.RefObject<Tab[]>; project?: Project; incoming?: { paths:string[]; destination?:Destination; focusPath?:string };
+  open: (file?: boolean, mode?: OpenMode) => void; error: unknown; collection: Collection;
+  locale: string; changeLocale: (value: string) => void;
+}) {
+  const t = useMessages();
+  const shortcut = useShortcuts();
+  const theme = useWindowTheme();
+  const drawerSide = useDrawerSide();
+  const [saved] = useState(() => {
+    const view = project && views.get(project) || restore(project);
+    return project && !project.file ? { ...view, session:withWindowDocuments(view.session, documents.current) } : view;
+  });
+  const [state, dispatch] = useReducer(reduce, saved.session);
+  const tab = activeTab(state);
+  const dual = state.tabs.some(item => item.group === 1);
+  const [sidebar, setSidebar] = useState(saved.sidebar);
+  const [tree, setTree] = useState<HTMLDivElement | null>(null);
+  const [finder, setFinder] = useState<"files" | "content">();
+  const [switcherOpen, setSwitcherOpen] = useState(false);
+  const [recentMenu, setRecentMenu] = useState<HistoryEntry[]>([]);
+  const [changes, setChanges] = useState<Change[]>([]);
+  const [gitError, setGitError] = useState<unknown>();
+  const [repository, setRepository] = useState(false);
+  const [settingsOpen, setSettingsOpen] = useState(false);
+  const reload = project?.updates.refresh;
+  const folder = !!project && !project.file;
+  const view = useRef(saved);
+  const exitReview = useCallback((group: Group) => {
+    const remaining = state.tabs.some(item => item.group === group && item.kind !== "review");
+    dispatch({ type: "exitReview", group });
+    if (!remaining) setSidebar(true);
+  }, [state.tabs]);
+  const actions = useGitActions(project, changes, gitError,
+    repository && (activeTab(state, 0)?.kind === "review" || activeTab(state, 1)?.kind === "review"));
+  const titlebar = useRef<HTMLElement>(null);
+  const winControls = useRef<HTMLDivElement>(null);
+  const bodyRef = useRef<HTMLDivElement>(null);
+  const syncDrawerWidth = useCallback((next: number) => {
+    bodyRef.current?.style.setProperty("--drawer-width", `${next}px`);
+  }, []);
+  useLayoutEffect(() => {
+    const win = getCurrentWindow();
+    return setupWindowChrome(titlebar.current!, {
+      minimize:() => win.minimize(), toggleMaximize:() => win.toggleMaximize(),
+      isMaximized:() => win.isMaximized(), isFullscreen:() => win.isFullscreen(), close:() => win.close(),
+      onResized:callback => win.onResized(callback),
+      onFocusChanged:callback => win.onFocusChanged(({payload}) => callback(payload)),
+    }, winControls.current);
+  }, [dual]);
+  useDrops(dispatch);
+  useLayoutEffect(() => {
+    if (incoming?.focusPath) {
+      setFinder(undefined);
+      setSwitcherOpen(false);
+      setSettingsOpen(false);
+      const target = view.current.session.tabs.find(item => item.kind === "file" && item.page.path === incoming.focusPath);
+      if (target) {
+        dispatch({ type:"keep", id:target.id });
+        dispatch({ type:"focus", id:target.id });
+      } else dispatch({ type:"open", path:incoming.focusPath });
+      return;
+    }
+    if (!incoming?.paths.length) return;
+    setFinder(undefined);
+    setSwitcherOpen(false);
+    setSettingsOpen(false);
+    incoming.paths.forEach((path, index) => dispatch({ type:"open", path,
+      destination:index === 0 ? incoming.destination : undefined }));
+  }, [incoming]);
+
+  useLayoutEffect(() => {
+    view.current = { session: state, sidebar };
+    if (project) {
+      views.set(project, view.current);
+      documents.current = windowDocuments(project, state);
+    }
+  }, [state, sidebar, project]);
+  useEffect(() => {
+    if (!project) return;
+    const active = tab?.kind === "file" ? tab.page.path : null;
+    const paths = new Set(active ? [active] : []);
+    for (const item of state.tabs) if (item.kind === "file") paths.add(item.page.path);
+    let live = true;
+    void updateDock(project.id, [...paths], active, t("name") === "简策")
+      .then(() => historyList())
+      .then(snap => { if (live) setRecentMenu(snap.recent.slice(0, 5)); })
+      .catch(() => {});
+    return () => { live = false; };
+  }, [project, state.tabs, tab, t]);
+  useEffect(() => {
+    const label = tab?.kind === "review" ? t("review") : tab?.page.path.split(/[\\/]/).pop() || project?.name;
+    document.title = label ? label + " — " + t("name") : t("name");
+    void getCurrentWindow().setTitle(document.title);
+  }, [tab, project, t]);
+  useEffect(() => {
+    if (!project) return;
+    const timer = window.setTimeout(() => remember(project.root, view.current), 180);
+    return () => clearTimeout(timer);
+  }, [project, state, sidebar]);
+  useEffect(() => {
+    if (!project) return;
+    let timer: number;
+    const save = () => remember(project.root, view.current);
+    const soon = () => { clearTimeout(timer); timer = window.setTimeout(save, 200); };
+    window.addEventListener("pagehide", save);
+    document.addEventListener("scroll", soon, true);
+    return () => {
+      clearTimeout(timer);
+      save();
+      window.removeEventListener("pagehide", save);
+      document.removeEventListener("scroll", soon, true);
+    };
+  }, [project]);
+  useEffect(() => {
+    if (!project) return;
+    let active = true;
+    let running = false;
+    let queued = false;
+    async function checkGit() {
+      if (!project || project.file) return;
+      if (running) { queued = true; return; }
+      running = true;
+      do {
+        queued = false;
+        try {
+          const items = await gitChanges(project.id);
+          if (active) { setRepository(true); setChanges(items); setGitError(undefined); }
+        } catch (reason) {
+          if (active) {
+            setChanges([]);
+            if (reason === "noGit" || reason === "noRepo") { setRepository(false); dispatch({ type:"removeReviews" }); }
+            else { setRepository(true); setGitError(reason); }
+          }
+        }
+      } while (active && queued);
+      running = false;
+    }
+    void checkGit();
+    const stop = project.updates.subscribe(checkGit);
+    let timer: number | undefined;
+    const resume = () => {
+      window.clearTimeout(timer);
+      if (!document.hidden) timer = window.setTimeout(project.updates.refresh, 80);
+    };
+    window.addEventListener("focus", resume);
+    document.addEventListener("visibilitychange", resume);
+    return () => {
+      active = false;
+      stop();
+      window.clearTimeout(timer);
+      window.removeEventListener("focus", resume);
+      document.removeEventListener("visibilitychange", resume);
+    };
+  }, [project]);
+  useEffect(() => {
+    function keydown(e: KeyboardEvent) {
+      if (finder || switcherOpen || settingsOpen || actions.open) return;
+      const action = matchShortcut(e, "app");
+      switch (action) {
+        case "nextTab": case "prevTab": {
+          if (!tab) return;
+          const tabs = stripTabs(state, tab.group, repository);
+          const index = (tabs.indexOf(tab) + (action === "prevTab" ? -1 : 1) + tabs.length) % tabs.length;
+          const target = tabs[index];
+          dispatch(target.kind === "review" ? { type:"review", group:tab.group } : { type:"focus", id:target.id });
+          break;
+        }
+        case "leftGroup": case "rightGroup": {
+          const target = activeTab(state, action === "leftGroup" ? 0 : 1);
+          if (target) dispatch({ type:"focus", id:target.id });
+          else if (tab && action === "rightGroup") dispatch({ type:"split", id:tab.id });
+          break;
+        }
+        case "quick": case "newTab": if (project) setFinder("files"); else open(true); break;
+        case "switcher": setSwitcherOpen(true); break;
+        case "newWindow": void newWindow(); break;
+        case "closeWindow": void getCurrentWindow().close(); break;
+        case "search": if (!folder) return; setFinder("content"); break;
+        case "openFile": open(true); break;
+        case "openFolder": open(); break;
+        case "close":
+          if (tab?.kind === "review") exitReview(tab.group);
+          else if (tab) dispatch({ type:"close", id:tab.id });
+          else void getCurrentWindow().close();
+          break;
+        case "sidebar": if (!folder) return; setSidebar(old => !old); break;
+        case "reopen": dispatch({ type:"restore" }); break;
+        case "split": dispatch({ type:"toggle" }); break;
+        case "refresh": reload?.(); break;
+        case "git":
+          if (!folder || !repository) return;
+          if (tab?.kind === "review") exitReview(tab.group);
+          else dispatch({ type:"review", group:tab?.group ?? 0 });
+          break;
+        default: return;
+      }
+      e.preventDefault();
+    }
+    window.addEventListener("keydown", keydown);
+    return () => window.removeEventListener("keydown", keydown);
+  }, [open, project, state, tab, reload, finder, switcherOpen, folder, repository, settingsOpen, actions.open, exitReview]);
+
+  const brand = <div className="app-brand" data-tauri-drag-region>
+    <BrandMark /><span>{t("name")}</span>
+  </div>;
+  const folders = collection.items.filter(item => !item.file);
+  const workspaceSwitcher = folders.length > 0 && <Menu onOpenChange={openedMenu => {
+    if (openedMenu) void historyList().then(snap => setRecentMenu(snap.recent.slice(0, 5)), () => setRecentMenu([]));
+  }}>
+    <MenuTrigger className="workspace-pill" aria-label={t("switch")} title={collection.active?.root} render={<Button size="sm" variant="ghost-muted" />}>
+      <Folder /><span>{collection.active?.name}</span><ChevronDown />
+    </MenuTrigger>
+    <MenuPopup align="start" className="crumb-menu workspace-menu">
+      <div className="git-menu-title">{t("openedSection")}</div>
+      {folders.map(item => <MenuItem key={item.id} title={item.root} onClick={() => collection.select(item)}>
+        <Folder /><span className="workspace-item-name">{item.name}</span>{item === collection.active && <Check className="ml-auto" />}
+      </MenuItem>)}
+      {recentMenu.length > 0 && <>
+        <div className="git-menu-separator" />
+        <div className="git-menu-title">{t("recentSection")}</div>
+        {recentMenu.map(entry => <MenuItem key={entry.path} title={entry.path}
+          onClick={() => void historyActivate({ kind:"recent", path:entry.path })
+            .catch(detail => window.dispatchEvent(new CustomEvent("file-error", { detail })))}>
+          {entry.folder ? <Folder /> : <File />}<span className="workspace-item-name">{entry.name}</span>
+        </MenuItem>)}
+      </>}
+      <div className="git-menu-separator" />
+      <MenuItem onClick={() => setSwitcherOpen(true)}><History /><span>{t("switcher")}</span><kbd className="ml-auto">{shortcut("switcher")}</kbd></MenuItem>
+      <MenuItem onClick={collection.add}><Plus /><span>{t("addProject")}</span></MenuItem>
+      {collection.active && <MenuItem onClick={() => collection.close(collection.active!)} disabled={folders.length < 2}><X /><span>{t("closeProject")}</span></MenuItem>}
+    </MenuPopup>
+  </Menu>;
+  const DrawerIcon = drawerSide === "left" ? PanelLeft : PanelRight;
+  const layoutTools = <>
+    <div className="kit-toolbar pane-tools" data-tauri-drag-region>
+      {folder && <Tooltip label={t("sidebar") + " · " + shortcut("sidebar")}>
+        <button type="button" className="kit-icon-btn ghost" aria-label={t("sidebar")}
+          aria-pressed={sidebar} aria-expanded={sidebar}
+          onClick={() => setSidebar(value => !value)}><DrawerIcon /></button>
+      </Tooltip>}
+      {tab && <Tooltip label={t(dual ? "merge" : "split") + " · " + shortcut("split")}>
+        <button type="button" className="kit-icon-btn ghost" aria-label={t(dual ? "merge" : "split")}
+          onClick={() => dispatch({ type:"toggle" })}>{dual ? <PanelRightClose /> : <Columns2 />}</button>
+      </Tooltip>}
+      <Tooltip label={t("settings")}>
+        <button type="button" className="kit-icon-btn ghost" aria-label={t("settings")}
+          aria-expanded={settingsOpen} onClick={() => setSettingsOpen(true)}><Settings2 /></button>
+      </Tooltip>
+    </div>
+    <div ref={winControls} className="kit-win-controls" data-win-controls hidden>
+      <button className="kit-win-btn" type="button" data-win-min aria-label="Minimize">
+        <svg viewBox="0 0 10 10" aria-hidden="true"><path d="M1.5 5h7" /></svg>
+      </button>
+      <button className="kit-win-btn" type="button" data-win-max aria-label="Maximize">
+        <svg viewBox="0 0 10 10" aria-hidden="true"><path d="M1.5 1.5h7v7h-7z" /></svg>
+      </button>
+      <button className="kit-win-btn kit-win-close" type="button" data-win-close aria-label="Close">
+        <svg viewBox="0 0 10 10" aria-hidden="true"><path d="M2 2l6 6M8 2L2 8" /></svg>
+      </button>
+    </div>
+  </>;
+  function pane(group:Group) {
+    const visible = activeTab(state, group);
+    const current = !tab || visible === tab;
+    const rightmost = !dual || group === 1;
+    const drawerPane = drawerSide === "left" ? group === 0 : rightmost;
+    const hasDrawer = drawerPane && folder && sidebar;
+    const focus = () => {
+      if (visible && !current) dispatch({ type:"focus", id:visible.id });
+    };
+    const navigate = (path:string) => dispatch({ type:"open", path, destination:{ group } });
+    const leftPaneWidth = drawerSide === "left"
+      ? `clamp(calc(var(--drawer-width) + var(--left-min)), calc(var(--drawer-width) + (100% - var(--drawer-width)) * ${state.ratio} / 100), calc(100% - var(--right-min)))`
+      : `clamp(var(--left-min), calc((100% - var(--drawer-width)) * ${state.ratio} / 100), calc(100% - var(--drawer-width) - var(--right-min)))`;
+    const drawerClass = hasDrawer ? (drawerSide === "left" ? " has-drawer-left" : " has-drawer-right") : "";
+    return <section className={"pane" + (current ? " current" : "") + drawerClass} data-group={group}
+      style={dual && !group ? { width: leftPaneWidth } : undefined}
+      onPointerDownCapture={e => { if (e.button === 0 && !(e.target as Element).closest(".tab,.pane-tools,.kit-win-controls")) focus(); }}
+      onFocusCapture={e => { if (!(e.target as Element).closest(".tab,.pane-tools,.kit-win-controls,.tab-menu,[role=menu]")) focus(); }}>
+      <header ref={group === 0 ? titlebar : undefined} className={"titlebar kit-bar" + (group === 0 ? " traffic" : "")} data-tauri-drag-region>
+        {group === 0 && <>{brand}{workspaceSwitcher}</>}
+        <TabStrip group={group} current={visible} project={project} tabs={stripTabs(state, group, folder && repository)}
+          dirty={changes.length > 0} dual={dual} canRestore={!!state.closed.length} dispatch={dispatch} onExitReview={exitReview} />
+        <Menu>
+          <MenuTrigger title={t("addTab")} aria-label={t("addTab")} render={<Button className="add-tab shrink-0" size="icon-xs" variant="ghost-muted" />}><Plus className="size-3.5" /></MenuTrigger>
+          <MenuPopup align="start" sideOffset={6} className="crumb-menu" finalFocus={false}>
+            {project && <MenuItem onClick={() => setFinder("files")}><Search /><span>{t("quick")}</span><kbd className="ml-auto">{shortcut("quick")}</kbd></MenuItem>}
+            <MenuItem onClick={() => setSwitcherOpen(true)}><History /><span>{t("switcher")}</span><kbd className="ml-auto">{shortcut("switcher")}</kbd></MenuItem>
+            <MenuItem onClick={() => open(true)}><FilePlus2 /><span>{t("openFile")}</span><kbd className="ml-auto">{shortcut("openFile")}</kbd></MenuItem>
+            <MenuItem onClick={() => open()}><FolderOpen /><span>{t("open")}</span><kbd className="ml-auto">{shortcut("openFolder")}</kbd></MenuItem>
+            <div className="mx-2 my-1 border-t" />
+            <MenuItem onClick={() => open(true, "separate")}><AppWindow /><span>{t("fileWindow")}</span></MenuItem>
+            <MenuItem onClick={() => open(false, "separate")}><AppWindow /><span>{t("folderWindow")}</span></MenuItem>
+          </MenuPopup>
+        </Menu>
+        {rightmost && layoutTools}
+      </header>
+      {visible && project ? visible.kind === "review" ? repository &&
+        <Suspense fallback={<div className="message">{t("loading")}</div>}>
+          <DiffWorkspace project={project} collection={collection} current={current} tab={visible} changes={changes}
+            gitError={gitError} actions={actions} tree={tree} dispatch={dispatch} onExitReview={() => exitReview(group)} />
+        </Suspense>
+        : <FilePreviewPanel key={visible.id} project={project} page={visible.page} current={current} navigate={navigate}
+            scope={visible.kind === "diff" ? visible.scope : undefined} staged={visible.kind === "diff" ? visible.staged : undefined} />
+        : <div className="empty">
+            {!project && <><BrandMark /><h1>{t("name")}</h1></>}
+            {folder ? <button className="open-folder" onClick={() => setFinder("files")}><Search />{t("quick")}<kbd>{shortcut("quick")}</kbd></button>
+              : <button className="open-folder" onClick={() => open(true)}><FilePlus2 />{t("openFile")}<kbd>{shortcut("openFile")}</kbd></button>}
+            {!folder && <button className="open-folder" onClick={() => open()}><FolderOpen />{t("open")}<kbd>{shortcut("openFolder")}</kbd></button>}
+          </div>}
+    </section>;
+  }
+
+  return <div className={"workbench" + (mac ? " is-mac" : "")}>
+    {settingsOpen && <Suspense fallback={null}><SettingsDialog locale={locale} theme={theme} changeLocale={changeLocale} close={() => setSettingsOpen(false)} /></Suspense>}
+    {actions.open && <CommitDialog actions={actions} />}
+    {switcherOpen && <Suspense fallback={null}><Switcher close={() => setSwitcherOpen(false)} /></Suspense>}
+    {project && finder && <Suspense fallback={null}><Finder id={project.id} group={tab?.group ?? 0} tabs={project.file ? state.tabs : undefined} content={finder === "content"} dispatch={dispatch} close={() => setFinder(undefined)} /></Suspense>}
+    {error != null && <div className="notice file-error">{errorMessage(t, error)}</div>}
+    <div ref={bodyRef} className="body">
+      <main className="content">
+        <div className={dual ? "split dual" : "split"}>
+          {pane(0)}
+          {dual && <Divider value={state.ratio} min={20} max={80} percent side={drawerSide} set={ratio => dispatch({ type:"resize", ratio })} />}
+          {dual && pane(1)}
+        </div>
+      </main>
+      {folder && <FileExplorerPane open={sidebar} side={drawerSide} mode={tab?.kind === "review" ? "diff" : "files"} onWidthChange={syncDrawerWidth}>
+        {tab?.kind === "review" ? <div className="file-explorer-content" ref={setTree} /> :
+          <Suspense fallback={<div className="message small">{t("loading")}</div>}>
+            <FileBrowserPanel project={project} changes={changes} search={() => setFinder("content")}
+              selected={tab?.kind === "file" && !isExternal(tab.page.path) ? tab.page.path : undefined}
+              dispatch={dispatch} t={t} otherGroup={tab ? other(tab.group) : undefined} />
+          </Suspense>}
+      </FileExplorerPane>}
+    </div>
+  </div>;
+}
+
+function Divider({ value, min, max, percent, side, set }: {
+  value: number; min: number; max: number; percent?: boolean; side: DrawerSide; set: (value: number) => void;
+}) {
+  const t = useMessages();
+  const change = (next: number) => set(Math.min(max, Math.max(min, next)));
+  return <div className="divider" tabIndex={0} role="separator" aria-label={t("resize")} aria-orientation="vertical"
+    aria-valuenow={value} aria-valuemin={min} aria-valuemax={max}
+    onDoubleClick={() => set(percent ? 50 : 236)}
+    onKeyDown={e => {
+      if (e.key === "ArrowLeft" || e.key === "ArrowRight") change(value + (e.key === "ArrowLeft" ? -1 : 1) * (percent ? 3 : 12));
+    }}
+    onPointerDown={e => { e.preventDefault(); e.currentTarget.setPointerCapture(e.pointerId); }}
+    onPointerMove={e => {
+      if (!e.currentTarget.hasPointerCapture(e.pointerId)) return;
+      const parent = e.currentTarget.parentElement!;
+      const box = parent.getBoundingClientRect();
+      const drawerWidth = parseFloat(getComputedStyle(parent).getPropertyValue("--drawer-width")) || 0;
+      const usable = Math.max(1, box.width - drawerWidth);
+      const offset = side === "left" ? drawerWidth : 0;
+      change((e.clientX - box.left - offset) * (percent ? 100 / usable : 1));
+    }} />;
+}

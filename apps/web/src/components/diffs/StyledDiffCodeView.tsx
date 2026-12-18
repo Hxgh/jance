@@ -7,7 +7,6 @@ import {
   type UncontrolledCodeViewProps,
 } from "@pierre/diffs/react";
 /* oxlint-enable eslint/no-restricted-imports */
-import { useMessages } from "~/jance/i18n";
 import type { Ref } from "react";
 
 import { DIFF_SURFACE_THEME_UNSAFE_CSS } from "~/lib/diffRendering";
@@ -235,14 +234,6 @@ export function StyledDiffCodeView<LAnnotation = undefined>({
   unsafeCSSExtra,
   ...props
 }: StyledDiffCodeViewProps<LAnnotation>) {
-  const t = useMessages();
-  // The change bars are colour alone; this names each changed line for screen readers.
-  const lineKindCss = `[data-indicators="bars"] [data-line][data-line-type="change-deletion"]::before {
-  content: "" / ${JSON.stringify(t("removed"))};
-}
-[data-indicators="bars"] [data-line][data-line-type="change-addition"]::before {
-  content: "" / ${JSON.stringify(t("added"))};
-}`;
   return (
       <CodeView<LAnnotation>
         {...props}
@@ -255,8 +246,8 @@ export function StyledDiffCodeView<LAnnotation = undefined>({
         options={{
           ...options,
           unsafeCSS: unsafeCSSExtra
-            ? `${DIFF_VIEW_UNSAFE_CSS}\n${lineKindCss}\n${unsafeCSSExtra}`
-            : `${DIFF_VIEW_UNSAFE_CSS}\n${lineKindCss}`,
+            ? `${DIFF_VIEW_UNSAFE_CSS}\n${unsafeCSSExtra}`
+            : DIFF_VIEW_UNSAFE_CSS,
           itemMetrics: {
             diffHeaderHeight: 32,
             hunkSeparatorHeight: 24,

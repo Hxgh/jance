@@ -1,10 +1,12 @@
 use std::{
     collections::HashMap,
     path::{Component, Path, PathBuf},
-    sync::Mutex,
+    sync::{Arc, Mutex},
 };
 
 const MAX_EXTERNAL_FILES: usize = 64;
+// Exact file grants and their watchers live only as long as the owning window.
+pub type ExternalFiles = Arc<Mutex<HashMap<String, Option<notify::RecommendedWatcher>>>>;
 
 #[derive(Default)]
 pub struct Workspace {
@@ -18,7 +20,7 @@ struct Selection {
     root: PathBuf,
     file: bool,
     _watcher: Option<notify::RecommendedWatcher>,
-    external: HashMap<String, Option<notify::RecommendedWatcher>>,
+    external: ExternalFiles,
 }
 
 impl Selection {
@@ -26,10 +28,11 @@ impl Selection {
         if self.id != id {
             return Err("workspace".into());
         }
-        if self.external.contains_key(key) {
+        let external = self.external.lock().unwrap();
+        if external.contains_key(key) {
             return Ok(false);
         }
-        if self.external.len() >= MAX_EXTERNAL_FILES {
+        if external.len() >= MAX_EXTERNAL_FILES {
             return Err("read".into());
         }
         Ok(true)
@@ -50,12 +53,13 @@ pub struct Project {
 impl Workspace {
     #[cfg(test)]
     pub fn select(&self, path: PathBuf) -> Result<Project, String> {
-        self.select_watched(path, |_| {})
+        self.select_watched(path, ExternalFiles::default(), |_| {})
     }
 
     pub fn select_watched(
         &self,
         path: PathBuf,
+        external: ExternalFiles,
         send: impl Fn(crate::watch::Batch) + Send + 'static,
     ) -> Result<Project, String> {
         let root = path.canonicalize().map_err(|_| "read")?;
@@ -79,7 +83,7 @@ impl Workspace {
             root: root.clone(),
             file,
             _watcher: watcher,
-            external: HashMap::new(),
+            external,
         };
         Ok(Project {
             open_extensions: crate::desktop::OPEN_EXTENSIONS,
@@ -134,9 +138,16 @@ impl Workspace {
         }
         // Start outside the mutex so watch setup never stalls workspace state checks.
         let watcher = crate::watch::start(&target, true, send).ok();
-        let mut state = self.selection.lock().unwrap();
-        if state.can_attach(id, &key)? {
-            state.external.insert(key.clone(), watcher);
+        let state = self.selection.lock().unwrap();
+        if state.id != id {
+            return Err("workspace".into());
+        }
+        let mut external = state.external.lock().unwrap();
+        if !external.contains_key(&key) {
+            if external.len() >= MAX_EXTERNAL_FILES {
+                return Err("read".into());
+            }
+            external.insert(key.clone(), watcher);
         }
         Ok(key)
     }
@@ -151,7 +162,7 @@ impl Workspace {
             if state.id != id {
                 return Err("workspace".into());
             }
-            if !state.external.contains_key(path) {
+            if !state.external.lock().unwrap().contains_key(path) {
                 return Err("read".into());
             }
         }
@@ -502,6 +513,35 @@ mod tests {
 
         std::fs::create_dir(&ext).unwrap();
         assert!(ws.file_root(proj.id, &key).is_err());
+    }
+
+    #[test]
+    fn external_grants_follow_the_window_and_never_grant_siblings() {
+        let first = tempfile::tempdir().unwrap();
+        let second = tempfile::tempdir().unwrap();
+        let outside = tempfile::tempdir().unwrap();
+        let path = outside.path().join("note");
+        std::fs::write(&path, "ok").unwrap();
+        let sibling = outside.path().join("other");
+        std::fs::write(&sibling, "no").unwrap();
+        let shared = ExternalFiles::default();
+        let a = Workspace::default();
+        let b = Workspace::default();
+        let one = a
+            .select_watched(first.path().into(), shared.clone(), |_| {})
+            .unwrap();
+        let two = b
+            .select_watched(second.path().into(), shared, |_| {})
+            .unwrap();
+        let key = a.attach(one.id, path, |_| {}).unwrap();
+        drop(a);
+        assert!(b.file_root(two.id, &key).is_ok());
+        assert!(b
+            .file_root(two.id, sibling.canonicalize().unwrap().to_str().unwrap())
+            .is_err());
+        let other = Workspace::default();
+        let third = other.select(second.path().into()).unwrap();
+        assert!(other.file_root(third.id, &key).is_err());
     }
 
     #[test]

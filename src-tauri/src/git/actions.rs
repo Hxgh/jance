@@ -1,0 +1,399 @@
+use super::{changes, ensure_repo, git, git_command, operations, validate};
+use std::{
+    collections::{hash_map::DefaultHasher, HashSet},
+    hash::{Hash, Hasher},
+    io::Write,
+    path::Path,
+    process::{Command, Stdio},
+    thread,
+    time::{Duration, Instant},
+};
+
+#[derive(serde::Serialize, Debug)]
+#[serde(rename_all = "camelCase")]
+pub struct ActionInfo {
+    pub branch: String,
+    pub token: String,
+    pub at_root: bool,
+    pub upstream: String,
+    pub ahead: usize,
+    pub behind: usize,
+    pub operation: String,
+}
+
+#[derive(Hash, PartialEq, Eq)]
+struct Upstream {
+    remote: String,
+    source: String,
+    tracking: String,
+    // Include endpoint changes in stale checks, never send URLs to the webview.
+    fetch_url: String,
+    push_url: String,
+}
+
+fn upstream(root: &Path, branch: &str) -> Option<Upstream> {
+    let name = format!("refs/heads/{branch}");
+    let raw = git(
+        root,
+        &[
+            "for-each-ref",
+            "--count=1",
+            "--format=%(refname)%00%(upstream:remotename)%00%(upstream:remoteref)%00%(upstream)",
+            "--",
+            &name,
+        ],
+        65536,
+    )
+    .ok()?;
+    let mut fields = raw.trim_end().split('\0');
+    if fields.next()? != name {
+        return None;
+    }
+    let remote = fields.next()?;
+    let source = fields.next()?;
+    let tracking = fields.next()?;
+    if remote.is_empty()
+        || remote.starts_with('-')
+        || remote == "."
+        || !source.starts_with("refs/heads/")
+        || !tracking.starts_with("refs/remotes/")
+    {
+        return None;
+    }
+    let fetch_url = git(root, &["remote", "get-url", remote], 65536).ok()?;
+    let push_url = git(
+        root,
+        &["remote", "get-url", "--push", "--all", remote],
+        65536,
+    )
+    .ok()?;
+    Some(Upstream {
+        remote: remote.into(),
+        source: source.into(),
+        tracking: tracking.into(),
+        fetch_url,
+        push_url,
+    })
+}
+
+fn update_index(root: &Path, paths: &[String], staged: bool) -> Result<(), String> {
+    if paths.is_empty() {
+        return Err("read".into());
+    }
+    if paths.len() > 10_000 {
+        return Err("large".into());
+    }
+    let entries = changes(root)?;
+    let allowed: HashSet<_> = entries
+        .iter()
+        .filter(|e| e.staged == staged && e.status != 'U')
+        .map(|e| e.path.as_str())
+        .collect();
+    let mut parents = HashSet::new();
+    for entry in &entries {
+        for (index, _) in entry.path.match_indices('/') {
+            parents.insert(&entry.path[..index]);
+        }
+    }
+    let mut input = Vec::new();
+    let mut seen = HashSet::new();
+    for path in paths {
+        validate(path)?;
+        if path.contains('\0')
+            || path
+                .split('/')
+                .any(|c| c.is_empty() || c == "." || c.eq_ignore_ascii_case(".git"))
+            || !seen.insert(path)
+            || parents.contains(path.as_str())
+        {
+            return Err("read".into());
+        }
+        if !allowed.contains(path.as_str()) {
+            return Err("stale".into());
+        }
+        // Deleted files may have missing parents. Never let a symlink or a
+        // file/directory replacement expand one selected path into a subtree.
+        let mut item = root.to_owned();
+        for part in Path::new(path).components() {
+            item.push(part);
+            match item.symlink_metadata() {
+                Ok(meta) if meta.is_symlink() || (item == root.join(path) && !meta.is_file()) => {
+                    return Err("read".into())
+                }
+                Ok(_) => (),
+                Err(e) if e.kind() == std::io::ErrorKind::NotFound => break,
+                Err(_) => return Err("read".into()),
+            }
+        }
+        input.extend_from_slice(path.as_bytes());
+        input.push(0);
+    }
+    // Both commands accept literal NUL-separated names. Path-limited reset
+    // also supports an unborn HEAD and leaves working files untouched.
+    let cmd = if staged { "reset" } else { "add" };
+    write_git(
+        root,
+        &[cmd, "--pathspec-from-file=-", "--pathspec-file-nul"],
+        input,
+    )
+}
+
+fn sync(root: &Path, snapshot: State, op: &str) -> Result<(), String> {
+    let target = snapshot.target.as_ref().ok_or("noUpstream")?;
+    if op == "push" {
+        if target.push_url.lines().count() != 1 {
+            return Err("gitError".into());
+        }
+        return write_git(
+            root,
+            &[
+                "push",
+                "--no-follow-tags",
+                "--no-recurse-submodules",
+                "--",
+                &target.remote,
+                &format!("{}:{}", snapshot.head, target.source),
+            ],
+            vec![],
+        );
+    }
+    if op == "pull" && snapshot.dirty {
+        return Err("dirty".into());
+    }
+    write_git(
+        root,
+        &[
+            "fetch",
+            "--no-tags",
+            "--no-prune",
+            "--no-recurse-submodules",
+            "--no-write-fetch-head",
+            "--refmap=",
+            "--",
+            &target.remote,
+            &format!("{}:{}", target.source, target.tracking),
+        ],
+        vec![],
+    )?;
+    if op == "pull" {
+        // Fetch can take time. Don't merge onto a different checkout or stash
+        // files written while the remote was being contacted.
+        let next = state(root)?;
+        if next.head != snapshot.head
+            || next.info.branch != snapshot.info.branch
+            || next.target != snapshot.target
+            || !next.info.operation.is_empty()
+        {
+            return Err("stale".into());
+        }
+        if next.dirty {
+            return Err("dirty".into());
+        }
+        write_git(
+            root,
+            &[
+                "-c",
+                "submodule.recurse=false",
+                "merge",
+                "--ff-only",
+                "--no-autostash",
+                "--no-overwrite-ignore",
+                "--no-edit",
+                "--",
+                &target.tracking,
+            ],
+            vec![],
+        )?;
+    }
+    Ok(())
+}
+
+struct State {
+    info: ActionInfo,
+    head: String,
+    target: Option<Upstream>,
+    dirty: bool,
+    conflict: bool,
+    staged: Vec<String>,
+}
+
+fn write_git(root: &Path, args: &[&str], input: Vec<u8>) -> Result<(), String> {
+    let mut cmd = git_command(root);
+    cmd.env("GIT_ASKPASS", "false")
+        .env("SSH_ASKPASS", "false")
+        .env("GCM_INTERACTIVE", "Never")
+        .env("GIT_EDITOR", "false")
+        .env(
+            "GIT_SSH_COMMAND",
+            "ssh -o BatchMode=yes -o StrictHostKeyChecking=yes",
+        )
+        .args(["-c", "credential.interactive=false"])
+        .args(args)
+        .stdout(Stdio::null());
+    let timeout = if matches!(args.first(), Some(&"add" | &"reset")) {
+        30
+    } else {
+        90
+    };
+    run_bounded(&mut cmd, input, Duration::from_secs(timeout))
+}
+
+fn run_bounded(cmd: &mut Command, input: Vec<u8>, timeout: Duration) -> Result<(), String> {
+    #[cfg(unix)]
+    {
+        use std::os::unix::process::CommandExt;
+        cmd.process_group(0);
+    }
+    if !input.is_empty() {
+        cmd.stdin(Stdio::piped());
+    }
+    let mut child = cmd.spawn().map_err(|_| "noGit")?;
+    // Don't block the timeout while a command or hook is waiting on stdin.
+    let writer = child
+        .stdin
+        .take()
+        .map(|mut pipe| thread::spawn(move || pipe.write_all(&input)));
+    let start = Instant::now();
+    loop {
+        if let Ok(Some(status)) = child.try_wait() {
+            if !status.success() || writer.is_some_and(|w| !matches!(w.join(), Ok(Ok(())))) {
+                return Err("gitError".into());
+            }
+            return Ok(());
+        }
+        if start.elapsed() >= timeout {
+            // Stop Git and its helpers so a timed-out push can't continue unnoticed.
+            #[cfg(unix)]
+            let _ = Command::new("/bin/kill")
+                .args(["-9", "--", &format!("-{}", child.id())])
+                .output();
+            #[cfg(windows)]
+            let _ = Command::new("taskkill")
+                .args(["/F", "/T", "/PID", &child.id().to_string()])
+                .output();
+            let _ = child.kill();
+            let _ = child.wait();
+            return Err("gitTimeout".into());
+        }
+        thread::sleep(Duration::from_millis(15));
+    }
+}
+
+fn state(root: &Path) -> Result<State, String> {
+    ensure_repo(root)?;
+    let at_root = git(root, &["rev-parse", "--show-prefix"], 65536)? == "\n";
+    let operation = operations::operation(root)?;
+    // Full index blob IDs distinguish two staged versions even when both say "M".
+    let status = git(
+        root,
+        &[
+            "status",
+            "--porcelain=v2",
+            "--branch",
+            "-z",
+            "--no-renames",
+            "--ignore-submodules=none",
+            "--untracked-files=normal",
+        ],
+        4 * 1024 * 1024,
+    )?;
+    let records = status.split_terminator('\0');
+    let field = |key: &str| records.clone().find_map(|s| s.strip_prefix(key));
+    let head = field("# branch.oid ").ok_or("gitError")?;
+    let branch = match field("# branch.head ").ok_or("gitError")? {
+        "(detached)" => "",
+        name => name,
+    };
+    let target = field("# branch.upstream ").and_then(|_| upstream(root, branch));
+    let mut counts = field("# branch.ab ").unwrap_or("").split_whitespace();
+    let mut count = || counts.next().and_then(|n| n[1..].parse().ok()).unwrap_or(0);
+    let mut hash = DefaultHasher::new();
+    (root, &status, operation, &target).hash(&mut hash);
+    let mut staged = Vec::new();
+    for item in records
+        .clone()
+        .filter(|s| s.starts_with("1 ") && !s.starts_with("1 ."))
+    {
+        // Porcelain v2 without renames: 1 XY sub mH mI mW hH hI path
+        staged.push(item.splitn(9, ' ').nth(8).ok_or("gitError")?.to_owned());
+    }
+    Ok(State {
+        info: ActionInfo {
+            branch: branch.into(),
+            at_root,
+            token: format!("{:016x}", hash.finish()),
+            operation: operation.into(),
+            upstream: target
+                .as_ref()
+                .map(|t| format!("{}/{}", t.remote, &t.source[11..]))
+                .unwrap_or_default(),
+            ahead: count(),
+            behind: count(),
+        },
+        head: head.into(),
+        target,
+        dirty: records.clone().any(|s| !s.starts_with("# ")),
+        conflict: records.clone().any(|s| s.starts_with("u ")),
+        staged,
+    })
+}
+
+pub fn action_info(root: &Path) -> Result<ActionInfo, String> {
+    Ok(state(root)?.info)
+}
+
+pub fn action(
+    root: &Path,
+    op: &str,
+    paths: &[String],
+    message: &str,
+    expected: &str,
+) -> Result<(), String> {
+    let snapshot = state(root)?;
+    let info = &snapshot.info;
+    if info.token != expected {
+        return Err("stale".into());
+    }
+    if snapshot.conflict {
+        return Err("conflict".into());
+    }
+    if !info.operation.is_empty() {
+        return Err("gitBusy".into());
+    }
+    if matches!(op, "stage" | "unstage") && message.is_empty() {
+        return update_index(root, paths, op == "unstage");
+    }
+    if !info.at_root || !paths.is_empty() {
+        return Err("read".into());
+    }
+    match op {
+        "commit" if !message.trim().is_empty() && !message.contains('\0') => {
+            if message.len() > 65536 {
+                return Err("large".into());
+            }
+            if snapshot.staged.is_empty() {
+                return Err("noStaged".into());
+            }
+            // A normal commit includes every staged path, even gitlinks that
+            // the change panel deliberately omits. Never commit a hidden path.
+            let visible: HashSet<_> = changes(root)?
+                .into_iter()
+                .filter(|item| item.staged)
+                .map(|item| item.path)
+                .collect();
+            if visible.len() != snapshot.staged.len()
+                || snapshot.staged.iter().any(|path| !visible.contains(path))
+            {
+                return Err("gitError".into());
+            }
+            // No pathspec and no -a: commit exactly the index, running normal hooks.
+            write_git(
+                root,
+                &["commit", "--quiet", "-F", "-"],
+                message.as_bytes().to_vec(),
+            )
+        }
+        "fetch" | "pull" | "push" if message.is_empty() => sync(root, snapshot, op),
+        _ => Err("gitError".into()),
+    }
+}

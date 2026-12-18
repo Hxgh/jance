@@ -19,8 +19,6 @@ import {
 import { ChevronDown, ChevronUp, Lock, Minus, Plus, Search, X } from "lucide-react";
 import { Button } from "~/components/ui/button";
 import { Tooltip } from "~/components/ui/tooltip";
-import { useMessages } from "~/jance/i18n";
-import type { Position } from "~/jance/tabs";
 import { isElementOfAnyWindow } from "~/lib/ownerWindow";
 import { cn } from "~/lib/utils";
 import { openPdf } from "./pdfDocument";
@@ -48,12 +46,17 @@ const MAX_FIND_TEXT = 4 * 1024 * 1024;
 const LOAD_TIMEOUT_MS = 30_000;
 const MAX_PREMEASURE_PAGES = 40;
 
+export type PdfScrollPosition = { top: number };
+export type PdfMessageKey = "name" | "prev" | "next" | "smaller" | "larger" | "find" | "loading" | "emptyFile" | "unsupported" | "read";
+
 export type PdfViewerProps = {
   size: number;
   read: PdfReadFn;
-  position: Position;
+  position: PdfScrollPosition;
   current: boolean;
   onError: () => void;
+  t: (key: PdfMessageKey) => string;
+  matchReaderShortcut: (event: globalThis.KeyboardEvent) => string | undefined;
 };
 
 type CachedView = {
@@ -61,7 +64,7 @@ type CachedView = {
   left: number;
 };
 
-const viewMemory = new WeakMap<Position, CachedView>();
+const viewMemory = new WeakMap<PdfScrollPosition, CachedView>();
 
 type PdfLink = { box: readonly [number, number, number, number] } & (
   | { url: string }
@@ -295,12 +298,13 @@ function PdfPage(props: {
   );
 }
 
-export default function PdfViewer({ size, read, position, current, onError }: PdfViewerProps) {
-  const t = useMessages();
+export default function PdfViewer({ size, read, position, current, onError, t, matchReaderShortcut }: PdfViewerProps) {
   const zh = t("name") === "简策";
 
   const tRef = useRef(t);
   tRef.current = t;
+  const matchShortcutRef = useRef(matchReaderShortcut);
+  matchShortcutRef.current = matchReaderShortcut;
   const onErrorRef = useRef(onError);
   onErrorRef.current = onError;
   const positionRef = useRef(position);
@@ -339,7 +343,7 @@ export default function PdfViewer({ size, read, position, current, onError }: Pd
   const pagesRef = useRef<HTMLDivElement>(null);
   const findInput = useRef<HTMLInputElement>(null);
   const findTextCache = useRef<{ pdf: PDFDocumentProxy; pages: string[] } | null>(null);
-  const restoredForRef = useRef<{ pdf: PDFDocumentProxy; position: Position } | null>(null);
+  const restoredForRef = useRef<{ pdf: PDFDocumentProxy; position: PdfScrollPosition } | null>(null);
   const viewportRef = useRef(viewport);
   viewportRef.current = viewport;
   const zoomRef = useRef(zoom);
@@ -766,35 +770,26 @@ export default function PdfViewer({ size, read, position, current, onError }: Pd
   useEffect(() => {
     const onCommand = (event: Event) => {
       if (!currentRef.current) return;
-      if ((event as CustomEvent<string>).detail === "find") {
-        keyCommandRef.current.openOrFocusFind();
+      switch ((event as CustomEvent<string>).detail) {
+        case "find": keyCommandRef.current.openOrFocusFind(); break;
+        case "larger": keyCommandRef.current.zoomIn(); break;
+        case "smaller": keyCommandRef.current.zoomOut(); break;
+        case "reset": keyCommandRef.current.resetZoom(); break;
       }
     };
     const onWindowKeyDown = (event: globalThis.KeyboardEvent) => {
       if (!currentRef.current || !ready) return;
-      if (
-        event.defaultPrevented ||
-        event.isComposing ||
-        event.keyCode === 229 ||
-        document.querySelector("dialog[open]") ||
-        event.altKey
-      ) {
-        return;
-      }
-      const mac = /Mac/.test(navigator.platform);
-      const modifier = mac ? event.metaKey && !event.ctrlKey : event.ctrlKey && !event.metaKey;
-      if (!modifier) return;
-      const key = event.key.toLowerCase();
-      if (key === "f" && !event.shiftKey) {
+      const action = matchShortcutRef.current(event);
+      if (action === "find") {
         event.preventDefault();
         keyCommandRef.current.openOrFocusFind();
-      } else if (key === "=" || key === "+") {
+      } else if (action === "larger") {
         event.preventDefault();
         keyCommandRef.current.zoomIn();
-      } else if (key === "-") {
+      } else if (action === "smaller") {
         event.preventDefault();
         keyCommandRef.current.zoomOut();
-      } else if (key === "0" && !event.shiftKey) {
+      } else if (action === "reset") {
         event.preventDefault();
         keyCommandRef.current.resetZoom();
       }

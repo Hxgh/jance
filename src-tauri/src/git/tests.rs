@@ -5,6 +5,72 @@ fn run(root: &Path, args: &[&str]) {
     let _ = output(root, args);
 }
 
+#[test]
+fn switch_requires_clean_root_and_matching_head() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path();
+    run(root, &["init", "-b", "main"]);
+    assert!(checkout_info(root).unwrap().head.is_empty());
+    fs::create_dir(root.join("src")).unwrap();
+    fs::write(root.join("src/a"), "one").unwrap();
+    run(root, &["add", "."]);
+    run(root, &["commit", "-m", "initial"]);
+    run(root, &["branch", "review"]);
+    let state = checkout_info(root).unwrap();
+    let commit = &history(root).unwrap().commits[0];
+    assert_eq!(commit.author, "Test");
+    assert!(commit.time > 0);
+    assert_eq!(commit.id, state.head);
+    assert!(state.at_root);
+    assert!(!checkout_info(&root.join("src")).unwrap().at_root);
+    let switch = |base: &Path| switch_branch(base, "main", &state.head, "review");
+    assert_eq!(switch(&root.join("src")).unwrap_err(), "stale");
+    assert!(switch_branch(root, "main", "stale", "review").is_err());
+    assert!(switch_branch(root, "main", &state.head, "--force").is_err());
+    fs::write(root.join("untracked"), "local").unwrap();
+    assert_eq!(switch(root).unwrap_err(), "dirty");
+    fs::remove_file(root.join("untracked")).unwrap();
+    fs::write(root.join("src/a"), "dirty").unwrap();
+    assert_eq!(switch(root).unwrap_err(), "dirty");
+    run(root, &["add", "."]);
+    assert_eq!(switch(root).unwrap_err(), "dirty");
+    run(root, &["commit", "-m", "local"]);
+    assert_eq!(switch(root).unwrap_err(), "stale");
+    let next = checkout_info(root).unwrap();
+    switch_branch(root, "main", &next.head, "review").unwrap();
+    assert_eq!(current_branch(root).unwrap(), "review");
+    assert_eq!(fs::read_to_string(root.join("src/a")).unwrap(), "one");
+}
+
+#[test]
+fn worktrees_are_validated_and_checked_out_branches_are_protected() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path().join("main");
+    fs::create_dir(&root).unwrap();
+    run(&root, &["init", "-b", "main"]);
+    run(&root, &["commit", "--allow-empty", "-m", "initial"]);
+    let linked = dir.path().join("linked tree");
+    run(
+        &root,
+        &["worktree", "add", "-b", "feature", linked.to_str().unwrap()],
+    );
+    let linked = linked.canonicalize().unwrap();
+    let info = checkout_info(&root).unwrap();
+    assert_eq!(info.worktrees.len(), 2);
+    assert_eq!(
+        worktree_path(&root, linked.to_str().unwrap()).unwrap(),
+        linked
+    );
+    assert!(worktree_path(&root, dir.path().to_str().unwrap()).is_err());
+    assert!(worktree_path(&root, root.canonicalize().unwrap().to_str().unwrap()).is_err());
+    assert_eq!(
+        switch_branch(&root, "main", &info.head, "feature").unwrap_err(),
+        "inUse"
+    );
+    assert_eq!(checkout_info(&linked).unwrap().branch, "feature");
+    assert_eq!(current_branch(&root).unwrap(), "main");
+}
+
 fn output(root: &Path, args: &[&str]) -> String {
     let result = Command::new("git")
         .current_dir(root)
@@ -77,6 +143,49 @@ fn degrades_binary_and_large_diffs() {
     run(root, &["add", "."]);
     assert_eq!(patch(root, "blob", true).unwrap_err(), "binary");
     assert_eq!(patch(root, "big", true).unwrap_err(), "large");
+}
+
+#[test]
+fn batch_patches_keeps_per_file_errors_and_stats() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path();
+    run(root, &["init"]);
+    fs::write(root.join("ok.txt"), "one\n").unwrap();
+    fs::write(root.join("blob.bin"), b"\0\x03").unwrap();
+    run(root, &["add", "."]);
+    run(root, &["commit", "-m", "initial"]);
+    fs::write(root.join("ok.txt"), "two\nthree\n").unwrap();
+    fs::write(root.join("blob.bin"), b"\0\x05").unwrap();
+    fs::write(root.join("untracked.txt"), "new").unwrap();
+    let files = batch_patches(root, None).unwrap();
+    let ok = files.iter().find(|file| file.path == "ok.txt").unwrap();
+    assert_eq!((ok.additions, ok.deletions), (2, 1));
+    assert_eq!(ok.error, None);
+    assert!(files
+        .iter()
+        .any(|file| file.error.as_deref() == Some("binary")));
+    assert!(files
+        .iter()
+        .any(|file| file.status == '?' && file.patch.is_none()));
+    run(root, &["add", "ok.txt"]);
+    fs::write(root.join("ok.txt"), "+++ added\n").unwrap();
+    let staged = batch_patches(root, Some(("staged", ""))).unwrap();
+    let unstaged = batch_patches(root, Some(("unstaged", ""))).unwrap();
+    assert_eq!(staged.len(), 1);
+    assert_eq!(staged[0].additions, 2);
+    assert!(unstaged.iter().all(|file| !file.staged));
+    assert!(unstaged
+        .iter()
+        .any(|file| file.path == "ok.txt" && file.additions == 1));
+    run(root, &["branch", "before"]);
+    run(root, &["commit", "-m", "staged only"]);
+    let head = history(root).unwrap().commits[0].id.clone();
+    for scope in [("commit", head.as_str()), ("branch", "before")] {
+        let files = batch_patches(root, Some(scope)).unwrap();
+        assert_eq!(files.len(), 1);
+        assert_eq!(files[0].path, "ok.txt");
+        assert_eq!((files[0].additions, files[0].deletions), (2, 1));
+    }
 }
 
 #[test]
@@ -419,5 +528,227 @@ fn compare_rejects_invalid_inputs_and_degrades_empty_binary_and_large() {
     assert_eq!(
         compare_patch(root, "commit", &c1, "wide.txt").unwrap_err(),
         "large"
+    );
+}
+
+fn action_repo() -> tempfile::TempDir {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path();
+    run(root, &["init", "-b", "main"]);
+    for (name, value) in [
+        ("user.name", "Test"),
+        ("user.email", "test@example.invalid"),
+        ("commit.gpgSign", "false"),
+        ("push.gpgSign", "false"),
+        ("core.hooksPath", ".git/hooks"),
+    ] {
+        run(root, &["config", "--local", name, value]);
+    }
+    dir
+}
+
+fn act(root: &Path, op: &str, paths: &[&str], message: &str) -> Result<(), String> {
+    let token = action_info(root)?.token;
+    let paths: Vec<_> = paths.iter().map(|s| s.to_string()).collect();
+    action(root, op, &paths, message, &token)
+}
+
+#[test]
+fn actions_stage_unstage_and_commit_only_index() {
+    let dir = action_repo();
+    let root = dir.path();
+    fs::write(root.join("a.txt"), "a\n").unwrap();
+    let token = action_info(root).unwrap().token;
+    assert!(action(root, "stage", &["a.txt".into()], "", &token).is_ok());
+    let staged = action_info(root).unwrap();
+    assert_ne!(staged.token, token);
+    fs::write(root.join("b.txt"), "b\n").unwrap();
+    let before_unstage = action_info(root).unwrap().token;
+    assert!(action(root, "unstage", &["a.txt".into()], "", &before_unstage).is_ok());
+    assert!(action_info(root).unwrap().upstream.is_empty());
+    let current = action_info(root).unwrap();
+    assert_eq!(
+        action(root, "commit", &[], "initial", &current.token).unwrap_err(),
+        "noStaged"
+    );
+    let stage_again = action_info(root).unwrap().token;
+    action(root, "stage", &["a.txt".into()], "", &stage_again).unwrap();
+    fs::write(root.join("a.txt"), "unstaged version\n").unwrap();
+    let commit_state = action_info(root).unwrap();
+    action(root, "commit", &[], "initial", &commit_state.token).unwrap();
+    assert_eq!(
+        output(root, &["show", "-s", "--format=%s", "HEAD"]).trim(),
+        "initial"
+    );
+    assert_eq!(output(root, &["show", "HEAD:a.txt"]), "a\n");
+    assert_eq!(
+        output(root, &["ls-tree", "-r", "--name-only", "HEAD"]),
+        "a.txt\n"
+    );
+    assert_eq!(
+        fs::read_to_string(root.join("a.txt")).unwrap(),
+        "unstaged version\n"
+    );
+    assert_eq!(fs::read_to_string(root.join("b.txt")).unwrap(), "b\n");
+}
+
+#[test]
+fn actions_reject_stale_invalid_subdirectory_and_locked_writes() {
+    let dir = action_repo();
+    let root = dir.path();
+    let sub = root.join("nested");
+    fs::create_dir(&sub).unwrap();
+    fs::write(root.join("untouched"), "one").unwrap();
+    for name in ["-dash", "例 [1].txt", "star*.txt", "star2.txt"] {
+        fs::write(sub.join(name), "one").unwrap();
+    }
+    assert!(!action_info(&sub).unwrap().at_root);
+    assert!(action_info(root).unwrap().at_root);
+    for bad in [
+        "",
+        ".",
+        "/bad",
+        "../untouched",
+        "bad\0",
+        "nested//-dash",
+        "nested/./-dash",
+        "nested/",
+    ] {
+        assert_eq!(act(root, "stage", &[bad], "").unwrap_err(), "read");
+    }
+    assert!(act(root, "stage", &["nested"], "").is_err());
+    assert!(act(root, "stage", &["untouched", "missing"], "").is_err());
+    assert!(output(root, &["ls-files"]).is_empty());
+    act(&sub, "stage", &["-dash", "例 [1].txt", "star*.txt"], "").unwrap();
+    assert_eq!(
+        output(root, &["ls-files", "-z"]),
+        "nested/-dash\0nested/star*.txt\0nested/例 [1].txt\0"
+    );
+    let previous = action_info(root).unwrap().token;
+    fs::write(sub.join("-dash"), "two").unwrap();
+    run(root, &["add", "--", "nested/-dash"]);
+    assert_eq!(
+        action(root, "commit", &[], "oops", &previous).unwrap_err(),
+        "stale"
+    );
+    assert_eq!(act(&sub, "commit", &[], "oops").unwrap_err(), "read");
+    assert!(act(root, "commit", &[], "  ").is_err());
+    assert_eq!(act(root, "push", &[], "").unwrap_err(), "noUpstream");
+    let lock = root.join(".git/index.lock");
+    fs::write(&lock, "").unwrap();
+    assert_eq!(action_info(root).unwrap().operation, "locked");
+    assert_eq!(
+        act(root, "unstage", &["nested/-dash"], "").unwrap_err(),
+        "gitBusy"
+    );
+    fs::remove_file(lock).unwrap();
+    act(&sub, "unstage", &["-dash", "star*.txt"], "").unwrap();
+    assert_eq!(output(root, &["ls-files", "-z"]), "nested/例 [1].txt\0");
+    assert_eq!(fs::read_to_string(sub.join("-dash")).unwrap(), "two");
+    #[cfg(unix)]
+    {
+        std::os::unix::fs::symlink(root.join("untouched"), sub.join("link")).unwrap();
+        assert_eq!(act(&sub, "stage", &["link"], "").unwrap_err(), "read");
+    }
+}
+
+#[test]
+fn actions_refuse_conflicts_and_invisible_staged_gitlinks() {
+    let dir = action_repo();
+    let root = dir.path();
+    fs::write(root.join("file"), "base\n").unwrap();
+    run(root, &["add", "."]);
+    run(root, &["commit", "-m", "initial"]);
+    let original = output(root, &["rev-parse", "HEAD"]);
+    run(
+        root,
+        &[
+            "update-index",
+            "--add",
+            "--cacheinfo",
+            "160000",
+            original.trim(),
+            "vendor",
+        ],
+    );
+    fs::write(root.join("file"), "main\n").unwrap();
+    run(root, &["add", "file"]);
+    assert_eq!(act(root, "commit", &[], "oops").unwrap_err(), "gitError");
+    assert_eq!(output(root, &["rev-parse", "HEAD"]), original);
+    run(root, &["reset", "--", "vendor"]);
+    run(root, &["commit", "-m", "main"]);
+    run(root, &["checkout", "-b", "topic", original.trim()]);
+    fs::write(root.join("file"), "topic\n").unwrap();
+    run(root, &["commit", "-am", "topic"]);
+    let result = Command::new("git")
+        .current_dir(root)
+        .args([
+            "-c",
+            "core.hooksPath=/dev/null",
+            "merge",
+            "--no-edit",
+            "main",
+        ])
+        .output()
+        .unwrap();
+    assert!(!result.status.success());
+    assert_eq!(action_info(root).unwrap().operation, "merge");
+    assert_eq!(act(root, "stage", &["file"], "").unwrap_err(), "conflict");
+    assert_eq!(act(root, "commit", &[], "oops").unwrap_err(), "conflict");
+    assert!(fs::read_to_string(root.join("file"))
+        .unwrap()
+        .contains("<<<<<<<"));
+}
+
+#[test]
+fn actions_sync_only_configured_branch_and_reject_divergence() {
+    let dir = action_repo();
+    let root = dir.path();
+    let remote = tempfile::tempdir().unwrap();
+    run(remote.path(), &["init", "--bare", "-b", "upstream"]);
+    run(root, &["commit", "--allow-empty", "-m", "initial"]);
+    run(
+        root,
+        &["remote", "add", "origin", remote.path().to_str().unwrap()],
+    );
+    run(root, &["push", "-u", "origin", "main:upstream"]);
+    let other = action_repo();
+    let peer = other.path();
+    run(
+        peer,
+        &["remote", "add", "origin", remote.path().to_str().unwrap()],
+    );
+    run(peer, &["fetch", "origin"]);
+    run(
+        peer,
+        &["checkout", "-b", "upstream", "--track", "origin/upstream"],
+    );
+    fs::write(peer.join("file"), "peer\n").unwrap();
+    run(peer, &["add", "."]);
+    run(peer, &["commit", "-m", "peer"]);
+    run(peer, &["push", "origin", "upstream"]);
+    assert_eq!(action_info(root).unwrap().upstream, "origin/upstream");
+    act(root, "fetch", &[], "").unwrap();
+    assert!(!root.join("file").exists());
+    assert_eq!(action_info(root).unwrap().behind, 1);
+    fs::write(root.join("note"), "unsaved").unwrap();
+    assert_eq!(act(root, "pull", &[], "").unwrap_err(), "dirty");
+    fs::remove_file(root.join("note")).unwrap();
+    act(root, "pull", &[], "").unwrap();
+    assert_eq!(fs::read_to_string(root.join("file")).unwrap(), "peer\n");
+    run(root, &["commit", "--allow-empty", "-m", "local"]);
+    assert_eq!(action_info(root).unwrap().ahead, 1);
+    act(root, "push", &[], "").unwrap();
+    assert_eq!(action_info(root).unwrap().ahead, 0);
+    let remote_head = output(remote.path(), &["rev-parse", "upstream"]);
+    assert_eq!(output(root, &["rev-parse", "main"]), remote_head);
+    run(peer, &["commit", "--allow-empty", "-m", "diverged"]);
+    let local_head = output(peer, &["rev-parse", "HEAD"]);
+    assert_eq!(act(peer, "push", &[], "").unwrap_err(), "gitError");
+    assert_eq!(act(peer, "pull", &[], "").unwrap_err(), "gitError");
+    assert_eq!(output(peer, &["rev-parse", "HEAD"]), local_head);
+    assert_eq!(
+        output(remote.path(), &["rev-parse", "upstream"]),
+        remote_head
     );
 }
