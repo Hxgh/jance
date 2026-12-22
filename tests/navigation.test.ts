@@ -4,6 +4,7 @@ import assert from "node:assert/strict";
 import { isDocumentKind, previewKind } from "../apps/web/src/jance/viewers/filePreviewMode.ts";
 import { directories } from "../apps/web/src/jance/core/updates.ts";
 import { fileBreadcrumbChildren, fileBreadcrumbParent, workspaceBreadcrumbs } from "../apps/web/src/jance/explorer/filePath.ts";
+import { looksLikePath } from "../apps/web/src/jance/core/tabs.ts";
 
 test("only project breadcrumbs become navigation targets", () => {
   const crumbs = workspaceBreadcrumbs("/Users/demo/project", "src/文 件.ts", false);
@@ -54,5 +55,14 @@ test("only PDF and supported Open XML documents use native readers", () => {
   }
   for (const name of ["docx", "a.doc", "a.xls", "a.ppt", "pdf.txt", "a.pdf/name", "a.docm"]) {
     assert.ok(!isDocumentKind(previewKind(name)));
+  }
+});
+
+test("looksLikePath matches host paths, home paths, quoted paths and file URLs only", () => {
+  for (const sample of ["/etc/hosts", "  \"/tmp/my file.md\" ", "'~/notes/a.md'", "~", "file:///tmp/a.md", "C:\\code\\a.ts", "\\\\host\\share\\a.txt"]) {
+    assert.ok(looksLikePath(sample), sample);
+  }
+  for (const sample of ["", "README.md", "src/main.rs", "app", "notes/todo", "~demo/file.txt"]) {
+    assert.ok(!looksLikePath(sample), sample);
   }
 });

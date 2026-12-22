@@ -1,12 +1,12 @@
 import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useReducer, useRef, useState } from "react";
 import { getCurrentWindow } from "@tauri-apps/api/window";
-import { AppWindow, Check, ChevronDown, Columns2, File, FilePlus2, Folder, FolderOpen, History, PanelLeft, PanelRight, PanelRightClose, Plus, Search, Settings2, X } from "lucide-react";
+import { AppWindow, Check, ChevronDown, Columns2, File, FilePlus2, Folder, FolderOpen, History, PanelLeft, PanelRight, PanelRightClose, Plus, Search, Settings2, TextCursorInput, X } from "lucide-react";
 import { Button } from "~/components/ui/button";
 import { Menu, MenuItem, MenuPopup, MenuTrigger } from "~/components/ui/menu";
 import { Tooltip } from "~/components/ui/tooltip";
 import { FileExplorerPane } from "../explorer/FileExplorerPane";
 import { useWindowTheme } from "~/hooks/useTheme";
-import { absolutePath, activateProject, chooseProject, closeProject, gitChanges, historyActivate, historyList, newWindow, updateDock, windowEdited, type Change, type HistoryEntry, type Project } from "../core/bridge";
+import { absolutePath, activateProject, chooseProject, closeProject, gitChanges, historyActivate, historyList, newWindow, openPath, updateDock, windowEdited, type Change, type HistoryEntry, type Project } from "../core/bridge";
 import { activeTab, isExternal, other, reduce, stripTabs, type Action, type Destination, type Group, type Tab } from "../core/tabs";
 import { dropDestination, useDrops } from "../core/drop";
 import { remember, restore, type Snapshot } from "../core/session";
@@ -26,6 +26,7 @@ const DiffWorkspace = lazy(() => import("../git/DiffWorkspace").then(m => ({ def
 const SettingsDialog = lazy(() => import("./SettingsDialog").then(m => ({ default: m.SettingsDialog })));
 const Finder = lazy(() => import("./Finder").then(m => ({ default: m.Finder })));
 const Switcher = lazy(() => import("./Switcher").then(m => ({ default: m.Switcher })));
+const OpenPathDialog = lazy(() => import("./OpenPathDialog").then(m => ({ default: m.OpenPathDialog })));
 function BrandMark() {
   return <svg className="brand" viewBox="0 0 64 64" fill="currentColor" aria-hidden="true">
     <polygon points="8,14.5 21,9.5 21,49.5 8,54.5" />
@@ -37,7 +38,7 @@ function BrandMark() {
 const mac = /Mac/.test(navigator.platform);
 
 type OpenMode = "startup" | "incoming" | "separate" | "current";
-type Opened = { project: Project; paths: string[]; destination?: Destination; focusPath?:string };
+type Opened = { project: Project; paths: string[]; destination?: Destination; focusPath?:string; line?: number };
 const views = new WeakMap<Project, Snapshot>();
 
 export function App() {
@@ -79,30 +80,45 @@ export function App() {
       },
     });
   }, [select, guard]);
+  const commitOpened = useCallback(async (previous: Project | undefined, next: NonNullable<Awaited<ReturnType<typeof chooseProject>>>) => {
+    const { project, paths } = next;
+    if (project !== previous) {
+      const items = projects.current;
+      const duplicate = items.find(item => item.root === project.root);
+      if (duplicate) {
+        await closeProject(project.id);
+        select(duplicate);
+        return;
+      }
+      projects.current = [...items, project];
+    }
+    const destination = project === previous ? dropDestination(next.position) : undefined;
+    selected.current = project;
+    setOpened({ project, paths, destination, line: next.line ?? undefined });
+    setError(next.skipped ? "skipped" : undefined);
+  }, [select]);
   const open = useCallback(function enqueue(file = false, mode?: OpenMode) {
     queue.current = queue.current.then(async () => {
       const previous = selected.current;
       const source = mode === "separate" ? undefined : mode;
       const next = await chooseProject(previous, file, source, mode === "separate");
       if (!next) return;
-      const { project, paths } = next;
       if (next.more) enqueue(false, "incoming");
-      if (project !== previous) {
-        const items = projects.current;
-        const duplicate = items.find(item => item.root === project.root);
-        if (duplicate) {
-          await closeProject(project.id);
-          select(duplicate);
-          return;
-        }
-        projects.current = [...items, project];
-      }
-      const destination = project === previous ? dropDestination(next.position) : undefined;
-      selected.current = project;
-      setOpened({ project, paths, destination });
-      setError(next.skipped ? "skipped" : undefined);
+      await commitOpened(previous, next);
     }).catch(setError);
-  }, [select]);
+  }, [commitOpened]);
+  const submitPath = useCallback((raw: string) => new Promise<void>((resolve, reject) => {
+    queue.current = queue.current.then(async () => {
+      try {
+        const previous = selected.current;
+        const next = await openPath(previous, raw);
+        if (next) await commitOpened(previous, next);
+        resolve();
+      } catch (reason) {
+        reject(reason);
+      }
+    });
+  }), [commitOpened]);
 
   useEffect(() => {
     const win = getCurrentWindow();
@@ -159,16 +175,16 @@ export function App() {
   }, []);
 
   return <Language.Provider value={t}>
-    <Workbench key={opened?.project.id} documents={documents} project={opened?.project} incoming={opened} open={open} error={error}
+    <Workbench key={opened?.project.id} documents={documents} project={opened?.project} incoming={opened} open={open} submitPath={submitPath} error={error}
       collection={collection} locale={locale} changeLocale={changeLocale} guard={guard} />
     {request && <UnsavedDialog request={request} cancel={() => setRequest(undefined)} />}
   </Language.Provider>;
 }
 
-function Workbench({ documents, project, incoming, open, error, locale, changeLocale, collection, guard }: {
+function Workbench({ documents, project, incoming, open, submitPath, error, locale, changeLocale, collection, guard }: {
   guard: GuardClose;
-  documents:React.RefObject<Tab[]>; project?: Project; incoming?: { paths:string[]; destination?:Destination; focusPath?:string };
-  open: (file?: boolean, mode?: OpenMode) => void; error: unknown; collection: Collection;
+  documents:React.RefObject<Tab[]>; project?: Project; incoming?: { paths:string[]; destination?:Destination; focusPath?:string; line?:number };
+  open: (file?: boolean, mode?: OpenMode) => void; submitPath: (raw: string) => Promise<void>; error: unknown; collection: Collection;
   locale: string; changeLocale: (value: string) => void;
 }) {
   const t = useMessages();
@@ -212,6 +228,7 @@ function Workbench({ documents, project, incoming, open, error, locale, changeLo
   const [tree, setTree] = useState<HTMLDivElement | null>(null);
   const [finder, setFinder] = useState<"files" | "content">();
   const [switcherOpen, setSwitcherOpen] = useState(false);
+  const [pathOpen, setPathOpen] = useState(false);
   const [recentMenu, setRecentMenu] = useState<HistoryEntry[]>([]);
   const [changes, setChanges] = useState<Change[]>([]);
   const [gitError, setGitError] = useState<unknown>();
@@ -247,6 +264,7 @@ function Workbench({ documents, project, incoming, open, error, locale, changeLo
     if (incoming?.focusPath) {
       setFinder(undefined);
       setSwitcherOpen(false);
+      setPathOpen(false);
       setSettingsOpen(false);
       const session = view.current.session;
       const path = incoming.focusPath;
@@ -262,8 +280,10 @@ function Workbench({ documents, project, incoming, open, error, locale, changeLo
     if (!incoming?.paths.length) return;
     setFinder(undefined);
     setSwitcherOpen(false);
+    setPathOpen(false);
     setSettingsOpen(false);
     incoming.paths.forEach((path, index) => dispatch({ type:"open", path,
+      line:index === 0 ? incoming.line : undefined,
       destination:index === 0 ? incoming.destination : undefined }));
   }, [incoming]);
 
@@ -361,7 +381,7 @@ function Workbench({ documents, project, incoming, open, error, locale, changeLo
   }, [project]);
   useEffect(() => {
     function keydown(e: KeyboardEvent) {
-      if (finder || switcherOpen || settingsOpen) return;
+      if (finder || switcherOpen || pathOpen || settingsOpen) return;
       const action = matchShortcut(e, "app");
       switch (action) {
         case "nextTab": case "prevTab": {
@@ -405,7 +425,7 @@ function Workbench({ documents, project, incoming, open, error, locale, changeLo
     }
     window.addEventListener("keydown", keydown);
     return () => window.removeEventListener("keydown", keydown);
-  }, [open, project, state, tab, tabAction, reload, finder, switcherOpen, folder, repository, settingsOpen, exitReview]);
+  }, [open, project, state, tab, tabAction, reload, finder, switcherOpen, pathOpen, folder, repository, settingsOpen, exitReview]);
 
   const brand = <div className="app-brand" data-tauri-drag-region>
     <BrandMark /><span>{t("name")}</span>
@@ -498,6 +518,7 @@ function Workbench({ documents, project, incoming, open, error, locale, changeLo
             {project && <MenuItem onClick={() => setFinder("files")}><Search /><span>{t("quick")}</span><kbd className="ml-auto">{shortcut("quick")}</kbd></MenuItem>}
             <MenuItem onClick={() => open(true)}><FilePlus2 /><span>{t("openFile")}</span><kbd className="ml-auto">{shortcut("openFile")}</kbd></MenuItem>
             <MenuItem onClick={() => open()}><FolderOpen /><span>{t("open")}</span><kbd className="ml-auto">{shortcut("openFolder")}</kbd></MenuItem>
+            <MenuItem onClick={() => setPathOpen(true)}><TextCursorInput /><span>{t("openPath")}</span></MenuItem>
             <div className="mx-2 my-1 border-t" />
             <MenuItem onClick={() => void newWindow()}><AppWindow /><span>{t("newWindow")}</span><kbd className="ml-auto">{shortcut("newWindow")}</kbd></MenuItem>
           </MenuPopup>
@@ -519,14 +540,16 @@ function Workbench({ documents, project, incoming, open, error, locale, changeLo
             {folder ? <button className="open-folder" onClick={() => setFinder("files")}><Search />{t("quick")}<kbd>{shortcut("quick")}</kbd></button>
               : <button className="open-folder" onClick={() => open(true)}><FilePlus2 />{t("openFile")}<kbd>{shortcut("openFile")}</kbd></button>}
             {!folder && <button className="open-folder" onClick={() => open()}><FolderOpen />{t("open")}<kbd>{shortcut("openFolder")}</kbd></button>}
+            {!folder && <button className="open-folder" onClick={() => setPathOpen(true)}><TextCursorInput />{t("openPath")}</button>}
           </div>}
     </section>;
   }
 
   return <div className={"workbench" + (mac ? " is-mac" : "")}>
     {settingsOpen && <Suspense fallback={null}><SettingsDialog locale={locale} theme={theme} changeLocale={changeLocale} close={() => setSettingsOpen(false)} /></Suspense>}
-    {switcherOpen && <Suspense fallback={null}><Switcher close={() => setSwitcherOpen(false)} /></Suspense>}
-    {project && finder && <Suspense fallback={null}><Finder id={project.id} group={tab?.group ?? 0} tabs={project.file ? state.tabs : undefined} content={finder === "content"} dispatch={dispatch} close={() => setFinder(undefined)} /></Suspense>}
+    {switcherOpen && <Suspense fallback={null}><Switcher close={() => setSwitcherOpen(false)} onOpenPath={submitPath} /></Suspense>}
+    {pathOpen && <Suspense fallback={null}><OpenPathDialog folder={folder} submit={submitPath} close={() => setPathOpen(false)} /></Suspense>}
+    {project && finder && <Suspense fallback={null}><Finder id={project.id} group={tab?.group ?? 0} tabs={project.file ? state.tabs : undefined} content={finder === "content"} dispatch={dispatch} close={() => setFinder(undefined)} onOpenPath={finder === "files" ? submitPath : undefined} /></Suspense>}
     {error != null && <div className="notice file-error">{errorMessage(t, error)}</div>}
     <div ref={bodyRef} className="body">
       <main className="content">

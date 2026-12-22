@@ -60,6 +60,83 @@ struct Opened {
     position: Option<[f64; 2]>,
     skipped: bool,
     more: bool,
+    line: Option<u32>,
+}
+
+fn open_request(
+    window: &tauri::WebviewWindow,
+    request: desktop::Request,
+    active: Option<u64>,
+    redirect: bool,
+    line: Option<u32>,
+    strict: bool,
+    updates: tauri::ipc::Channel<watch::Batch>,
+) -> Result<Option<Opened>, String> {
+    let state = windows::state(window);
+    let first = request.paths.first().ok_or("read")?;
+    // Only ordinary single-item picks without a line jump can redirect to an existing tab.
+    // Incoming drops, startup and "add to this window" have a destination.
+    if redirect
+        && line.is_none()
+        && request.paths.len() == 1
+        && first
+            .canonicalize()
+            .is_ok_and(|path| dock::focus_opened(window.app_handle(), &path, Some(window.label())))
+    {
+        return Ok(None);
+    }
+    let is_folder = first.is_dir();
+    let mut project = None;
+    let workspace = if !is_folder && active.is_some() {
+        state.get(active.ok_or("workspace")?)?
+    } else {
+        let workspace = Arc::new(Workspace::default());
+        let sender = updates.clone();
+        let receiver = window.clone();
+        let next =
+            workspace.select_watched(first.clone(), state.external.clone(), move |batch| {
+                if is_folder {
+                    let _ = sender.send(batch);
+                } else {
+                    use tauri::Emitter;
+                    let _ = receiver.emit_to(receiver.label(), "external-change", ());
+                }
+            })?;
+        if !is_folder {
+            // A document window may later acquire its first folder.
+            let key = next.root.to_str().ok_or("read")?.to_owned();
+            state.external.lock().unwrap().insert(key, None);
+        }
+        desktop::remember(window, &next.root);
+        state.add(next.id, workspace.clone());
+        project = Some(next);
+        workspace
+    };
+    let (id, _) = workspace.current().ok_or("workspace")?;
+    let mut paths = Vec::new();
+    let mut skipped = false;
+    for path in request.paths.into_iter().skip(usize::from(is_folder)) {
+        let receiver = window.clone();
+        match workspace.attach(id, path, move |_| {
+            use tauri::Emitter;
+            let _ = receiver.emit_to(receiver.label(), "external-change", ());
+        }) {
+            Ok(path) => paths.push(path),
+            Err(_) => skipped = true,
+        }
+    }
+    if strict && !is_folder && paths.is_empty() && skipped {
+        return Err("read".into());
+    }
+    let more = !state.incoming.lock().unwrap().is_empty();
+    Ok(Some(Opened {
+        more,
+        project,
+        paths,
+        position: request.position,
+        skipped,
+        line,
+    }))
 }
 
 #[tauri::command]
@@ -106,65 +183,41 @@ async fn choose_project(
             windows::launch(&window, Some(request))?;
             return Ok(None);
         }
-        let first = request.paths.first().ok_or("read")?;
-        // Only ordinary single-item picks can redirect to an existing tab.
-        // Incoming drops, startup and "add to this window" have a destination.
-        if source.is_none()
-            && request.paths.len() == 1
-            && first.canonicalize().is_ok_and(|path| {
-                dock::focus_opened(window.app_handle(), &path, Some(window.label()))
-            })
-        {
-            return Ok(None);
-        }
-        let is_folder = first.is_dir();
-        let mut project = None;
-        let workspace = if !is_folder && active.is_some() {
-            state.get(active.ok_or("workspace")?)?
-        } else {
-            let workspace = Arc::new(Workspace::default());
-            let sender = updates.clone();
-            let receiver = window.clone();
-            let next =
-                workspace.select_watched(first.clone(), state.external.clone(), move |batch| {
-                    if is_folder {
-                        let _ = sender.send(batch);
-                    } else {
-                        use tauri::Emitter;
-                        let _ = receiver.emit_to(receiver.label(), "external-change", ());
-                    }
-                })?;
-            if !is_folder {
-                // A document window may later acquire its first folder.
-                let key = next.root.to_str().ok_or("read")?.to_owned();
-                state.external.lock().unwrap().insert(key, None);
-            }
-            desktop::remember(&window, &next.root);
-            state.add(next.id, workspace.clone());
-            project = Some(next);
-            workspace
+        open_request(
+            &window,
+            request,
+            active,
+            source.is_none(),
+            None,
+            false,
+            updates,
+        )
+    })
+    .await
+    .map_err(|_| "read")?
+}
+
+#[tauri::command]
+async fn open_path(
+    window: tauri::WebviewWindow,
+    raw: String,
+    active: Option<u64>,
+    updates: tauri::ipc::Channel<watch::Batch>,
+) -> Result<Option<Opened>, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let state = windows::state(&window);
+        let base = active
+            .and_then(|id| state.get(id).ok())
+            .zip(active)
+            .and_then(|(ws, id)| ws.directory(id).ok());
+        let home = window.path().home_dir().ok();
+        let (path, line) = desktop::resolve_user_path(&raw, base.as_deref(), home.as_deref())
+            .map_err(str::to_owned)?;
+        let request = desktop::Request {
+            paths: vec![path],
+            position: None,
         };
-        let (id, _) = workspace.current().ok_or("workspace")?;
-        let mut paths = Vec::new();
-        let mut skipped = false;
-        for path in request.paths.into_iter().skip(usize::from(is_folder)) {
-            let receiver = window.clone();
-            match workspace.attach(id, path, move |_| {
-                use tauri::Emitter;
-                let _ = receiver.emit_to(receiver.label(), "external-change", ());
-            }) {
-                Ok(path) => paths.push(path),
-                Err(_) => skipped = true,
-            }
-        }
-        let more = !state.incoming.lock().unwrap().is_empty();
-        Ok(Some(Opened {
-            more,
-            project,
-            paths,
-            position: request.position,
-            skipped,
-        }))
+        open_request(&window, request, active, true, line, true, updates)
     })
     .await
     .map_err(|_| "read")?
@@ -644,6 +697,7 @@ pub fn run() {
         })
         .invoke_handler(tauri::generate_handler![
             choose_project,
+            open_path,
             set_external_file_open_mode,
             get_external_file_open_mode,
             dock::update_dock,

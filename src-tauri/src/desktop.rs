@@ -51,6 +51,171 @@ pub fn receive(
     let _ = app.emit_to(label, "open-source", ());
 }
 
+fn unquote_path(input: &str) -> &str {
+    let trimmed = input.trim();
+    if trimmed.len() >= 2 {
+        let bytes = trimmed.as_bytes();
+        let first = bytes[0];
+        if (first == b'"' || first == b'\'') && bytes[bytes.len() - 1] == first {
+            return &trimmed[1..trimmed.len() - 1];
+        }
+    }
+    trimmed
+}
+
+fn expand_home(input: &str, home: Option<&std::path::Path>) -> Result<PathBuf, &'static str> {
+    if input == "~" {
+        return home.map(PathBuf::from).ok_or("pathNotFound");
+    }
+    if let Some(rest) = input
+        .strip_prefix("~/")
+        .or_else(|| input.strip_prefix("~\\"))
+    {
+        return home.map(|dir| dir.join(rest)).ok_or("pathNotFound");
+    }
+    Ok(PathBuf::from(input))
+}
+
+#[cfg(not(windows))]
+fn unescape_posix_path(input: &str) -> Option<String> {
+    if !input.contains('\\') {
+        return None;
+    }
+    let mut out = String::with_capacity(input.len());
+    let mut chars = input.chars();
+    let mut changed = false;
+    while let Some(ch) = chars.next() {
+        if ch == '\\' {
+            if let Some(next) = chars.next() {
+                if next.is_whitespace() || "()[]{}'\"&;|*?<>\\$`!".contains(next) {
+                    out.push(next);
+                    changed = true;
+                    continue;
+                }
+                out.push('\\');
+                out.push(next);
+            } else {
+                out.push('\\');
+            }
+        } else {
+            out.push(ch);
+        }
+    }
+    changed.then_some(out)
+}
+
+fn path_line_candidates(input: &str) -> Vec<(&str, u32)> {
+    let min_colon = if input.len() >= 2
+        && input.as_bytes()[0].is_ascii_alphabetic()
+        && input.as_bytes()[1] == b':'
+    {
+        2
+    } else {
+        0
+    };
+    let Some((prefix, last)) = input.rsplit_once(':') else {
+        return Vec::new();
+    };
+    if prefix.len() < min_colon || last.is_empty() || !last.bytes().all(|b| b.is_ascii_digit()) {
+        return Vec::new();
+    }
+    let Ok(last_num) = last.parse::<u32>() else {
+        return Vec::new();
+    };
+    let mut out = Vec::with_capacity(2);
+    if prefix.len() > min_colon && last_num > 0 {
+        out.push((prefix, last_num));
+    }
+    if let Some((base, line_str)) = prefix.rsplit_once(':') {
+        if base.len() > min_colon
+            && !line_str.is_empty()
+            && line_str.bytes().all(|b| b.is_ascii_digit())
+        {
+            if let Ok(line) = line_str.parse::<u32>() {
+                if line > 0 {
+                    out.push((base, line));
+                }
+            }
+        }
+    }
+    out
+}
+
+fn canonical_target(
+    path: PathBuf,
+    base: Option<&std::path::Path>,
+) -> Result<PathBuf, &'static str> {
+    let target = if path.is_absolute() {
+        path
+    } else if let Some(root) = base {
+        root.join(path)
+    } else {
+        return Err("pathRelative");
+    };
+    let canonical = target.canonicalize().map_err(|err| match err.kind() {
+        std::io::ErrorKind::PermissionDenied => "read",
+        _ => "pathNotFound",
+    })?;
+    if !canonical.is_file() && !canonical.is_dir() {
+        return Err("pathInvalid");
+    }
+    Ok(canonical)
+}
+
+/// Normalize and validate a user-entered file or folder path (quotes, `~`, `file://`,
+/// shell-escaped spaces, optional `:line[:col]`, and relative paths when a folder is open).
+pub fn resolve_user_path(
+    raw: &str,
+    base: Option<&std::path::Path>,
+    home: Option<&std::path::Path>,
+) -> Result<(PathBuf, Option<u32>), &'static str> {
+    let text = unquote_path(raw);
+    if text.is_empty() {
+        return Err("pathEmpty");
+    }
+    if text.len() > 4096 || text.contains('\0') {
+        return Err("pathInvalid");
+    }
+    if text
+        .get(..7)
+        .is_some_and(|prefix| prefix.eq_ignore_ascii_case("file://"))
+    {
+        let url = tauri::Url::parse(text).map_err(|_| "pathInvalid")?;
+        let path = url.to_file_path().map_err(|_| "pathInvalid")?;
+        let canonical = canonical_target(path, None)?;
+        return Ok((canonical, None));
+    }
+    let try_text = |candidate: &str| {
+        let path = expand_home(candidate, home)?;
+        canonical_target(path, base)
+    };
+    match try_text(text) {
+        Ok(path) => return Ok((path, None)),
+        Err("pathNotFound") => {}
+        Err(err) => return Err(err),
+    }
+    #[cfg(not(windows))]
+    if let Some(unescaped) = unescape_posix_path(text) {
+        if let Ok(path) = try_text(&unescaped) {
+            return Ok((path, None));
+        }
+    }
+    for (prefix, line) in path_line_candidates(text) {
+        if let Ok(path) = try_text(prefix) {
+            let line = path.is_file().then_some(line);
+            return Ok((path, line));
+        }
+        #[cfg(not(windows))]
+        if let Some(unescaped) = unescape_posix_path(prefix) {
+            if let Ok(path) = try_text(&unescaped) {
+                let line = path.is_file().then_some(line);
+                return Ok((path, line));
+            }
+        }
+    }
+    Err("pathNotFound")
+}
+
 pub fn drag(app: &tauri::AppHandle, label: &str, event: &tauri::DragDropEvent) {
     use tauri::DragDropEvent::*;
     match event {
@@ -431,5 +596,97 @@ mod tests {
         assert!(action_target(&ws, id, "").is_err());
         assert!(action_target(&ws, next, "").is_err());
         assert_eq!(action_target(&ws, next, "a file.ts").unwrap(), file);
+    }
+
+    #[test]
+    fn resolve_user_path_handles_quotes_home_urls_escapes_lines_and_errors() {
+        let tmp = tempfile::tempdir().unwrap();
+        let home = tmp.path().canonicalize().unwrap();
+        let dir = home.join("dir name");
+        fs::create_dir(&dir).unwrap();
+        let file = dir.join("note file.md");
+        fs::write(&file, "hello\nworld\n").unwrap();
+        let colon = home.join("a:12");
+        fs::write(&colon, "literal").unwrap();
+
+        assert_eq!(
+            resolve_user_path("   ", None, Some(&home)),
+            Err("pathEmpty")
+        );
+        assert_eq!(
+            resolve_user_path("a\0b", None, Some(&home)),
+            Err("pathInvalid")
+        );
+        assert_eq!(
+            resolve_user_path("dir name/note file.md", None, Some(&home)),
+            Err("pathRelative")
+        );
+        assert_eq!(
+            resolve_user_path("dir name/note file.md:2", Some(&home), Some(&home)).unwrap(),
+            (file.clone(), Some(2))
+        );
+        assert_eq!(
+            resolve_user_path("dir name/note file.md:2:5", Some(&home), Some(&home)).unwrap(),
+            (file.clone(), Some(2))
+        );
+        let quoted = format!("  \"{}\"  ", file.display());
+        assert_eq!(
+            resolve_user_path(&quoted, None, Some(&home)).unwrap(),
+            (file.clone(), None)
+        );
+        assert_eq!(
+            resolve_user_path("~/dir name/note file.md", None, Some(&home)).unwrap(),
+            (file.clone(), None)
+        );
+        assert_eq!(
+            resolve_user_path("~", None, Some(&home)).unwrap(),
+            (home.clone(), None)
+        );
+        let file_url = tauri::Url::from_file_path(&file).unwrap();
+        assert_eq!(
+            resolve_user_path(file_url.as_str(), None, Some(&home)).unwrap(),
+            (file.clone(), None)
+        );
+        assert_eq!(
+            resolve_user_path("file://invalid/%", None, Some(&home)),
+            Err("pathInvalid")
+        );
+        assert_eq!(
+            resolve_user_path(&format!("{}:9", colon.display()), None, Some(&home)).unwrap(),
+            (colon.clone(), Some(9))
+        );
+        assert_eq!(
+            resolve_user_path(&colon.display().to_string(), None, Some(&home)).unwrap(),
+            (colon, None)
+        );
+        assert_eq!(
+            resolve_user_path(&format!("{}:12", dir.display()), None, Some(&home)).unwrap(),
+            (dir.clone(), None)
+        );
+        assert_eq!(
+            resolve_user_path(
+                &home.join("missing.md").display().to_string(),
+                None,
+                Some(&home)
+            ),
+            Err("pathNotFound")
+        );
+        #[cfg(not(windows))]
+        {
+            let escaped = file.display().to_string().replace(' ', "\\ ");
+            assert_eq!(
+                resolve_user_path(&format!("{escaped}:3"), None, Some(&home)).unwrap(),
+                (file, Some(3))
+            );
+        }
+        assert_eq!(path_line_candidates("C:\\a.rs:12"), vec![("C:\\a.rs", 12)]);
+        assert_eq!(
+            path_line_candidates("C:\\a.rs:12:4"),
+            vec![("C:\\a.rs:12", 4), ("C:\\a.rs", 12)]
+        );
+        assert!(path_line_candidates("C:\\a.rs").is_empty());
+        assert!(path_line_candidates("C:12").is_empty());
+        assert!(path_line_candidates(":12").is_empty());
+        assert!(path_line_candidates("/a.rs:0").is_empty());
     }
 }

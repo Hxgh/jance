@@ -1,9 +1,10 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
-import { File, Folder, Search, X } from "lucide-react";
+import { File, Folder, Search, TextCursorInput, X } from "lucide-react";
 import { historyActivate, historyClear, historyList, historyRemove, type HistoryEntry, type HistorySnapshot } from "../core/bridge";
 import { errorMessage, useMessages } from "../core/i18n";
+import { looksLikePath } from "../core/tabs";
 
-type Row = { kind: "opened" | "recent"; entry: HistoryEntry };
+type Row = { kind: "opened" | "recent"; entry: HistoryEntry } | { kind: "path"; path: string };
 
 function matchesQuery(entry: HistoryEntry, terms: string[]) {
   if (!terms.length) return true;
@@ -17,12 +18,13 @@ function parentPath(path: string) {
   return cut > 0 ? clean.slice(0, cut) : "";
 }
 
-export function Switcher({ close }: { close: () => void }) {
+export function Switcher({ close, onOpenPath }: { close: () => void; onOpenPath: (raw: string) => Promise<void> }) {
   const t = useMessages();
   const dialog = useRef<HTMLDialogElement>(null);
   const [query, setQuery] = useState("");
   const [snapshot, setSnapshot] = useState<HistorySnapshot>();
   const [error, setError] = useState<unknown>();
+  const [busy, setBusy] = useState(false);
   const [index, setIndex] = useState(0);
 
   useLayoutEffect(() => {
@@ -41,15 +43,17 @@ export function Switcher({ close }: { close: () => void }) {
     return () => { active = false; };
   }, []);
 
-  const { opened, recent, rows } = useMemo(() => {
-    const terms = query.trim().toLowerCase().split(/\s+/).filter(Boolean);
+  const { pathRows, opened, recent, rows } = useMemo(() => {
+    const trimmed = query.trim();
+    const direct: Row[] = trimmed && looksLikePath(trimmed) ? [{ kind: "path", path: trimmed }] : [];
+    const terms = trimmed.toLowerCase().split(/\s+/).filter(Boolean);
     const openedRows: Row[] = (snapshot?.opened ?? [])
       .filter(entry => matchesQuery(entry, terms))
       .map(entry => ({ kind: "opened", entry }));
     const recentRows: Row[] = (snapshot?.recent ?? [])
       .filter(entry => matchesQuery(entry, terms))
       .map(entry => ({ kind: "recent", entry }));
-    return { opened: openedRows, recent: recentRows, rows: [...openedRows, ...recentRows] };
+    return { pathRows: direct, opened: openedRows, recent: recentRows, rows: [...direct, ...openedRows, ...recentRows] };
   }, [snapshot, query]);
 
   const activeIndex = rows.length ? Math.min(index, rows.length - 1) : 0;
@@ -59,7 +63,13 @@ export function Switcher({ close }: { close: () => void }) {
   }, [activeIndex, rows.length]);
 
   function activate(row: Row | undefined, separate = false) {
-    if (!row) return;
+    if (!row || busy) return;
+    if (row.kind === "path") {
+      setBusy(true);
+      setError(undefined);
+      void onOpenPath(row.path).then(close, reason => { setError(reason); setBusy(false); });
+      return;
+    }
     const { kind, entry } = row;
     void historyActivate({
       kind,
@@ -87,6 +97,15 @@ export function Switcher({ close }: { close: () => void }) {
 
   const title = t("switcher");
   const renderRow = (row: Row, i: number) => {
+    if (row.kind === "path") {
+      return <button key="open-path" type="button" role="option" tabIndex={-1}
+        className="find-hit" aria-selected={i === activeIndex} title={row.path}
+        onClick={() => activate(row)}>
+        <TextCursorInput />
+        <span className="find-name">{t("openPath")}</span>
+        <span className="find-path">{row.path}</span>
+      </button>;
+    }
     const { entry, kind } = row;
     const key = `${kind}:${entry.window ?? ""}:${entry.projectId ?? ""}:${entry.path}`;
     if (kind === "recent") {
@@ -126,23 +145,24 @@ export function Switcher({ close }: { close: () => void }) {
     }}>
     <div className="find-input">
       <Search />
-      <input aria-label={title} placeholder={title} maxLength={500} autoComplete="off" spellCheck={false}
-        value={query} onChange={e => { setQuery(e.target.value); setIndex(0); }} />
+      <input aria-label={title} placeholder={title} maxLength={4096} autoComplete="off" spellCheck={false}
+        value={query} readOnly={busy} onChange={e => { setQuery(e.target.value); setIndex(0); setError(undefined); }} />
       <kbd>Esc</kbd>
     </div>
     <div className="find-results" role="listbox" aria-label={title}>
-      {error != null ? <div className="message">{errorMessage(t, error)}</div>
+      {error != null ? <div className="message error">{errorMessage(t, error)}</div>
         : snapshot && !rows.length && <div className="message">{query.trim() ? t("none") : t("noHistory")}</div>}
+      {pathRows.map((row, i) => renderRow(row, i))}
       {opened.length > 0 && <>
         <div className="find-section"><span>{t("openedSection")}</span></div>
-        {opened.map((row, i) => renderRow(row, i))}
+        {opened.map((row, i) => renderRow(row, pathRows.length + i))}
       </>}
       {recent.length > 0 && <>
         <div className="find-section">
           <span>{t("recentSection")}</span>
           {!query.trim() && <button type="button" className="find-section-action" onClick={clearHistory}>{t("clearRecent")}</button>}
         </div>
-        {recent.map((row, i) => renderRow(row, opened.length + i))}
+        {recent.map((row, i) => renderRow(row, pathRows.length + opened.length + i))}
       </>}
     </div>
   </dialog>;

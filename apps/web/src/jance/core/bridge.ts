@@ -21,17 +21,28 @@ export type DiffFile = Change & {
   error: string | null;
 };
 
-type Opened = { project: Omit<Project, "updates"> | null; paths: string[]; position: [number, number] | null; skipped: boolean; more: boolean };
-export async function chooseProject(previous: Project | undefined, file: boolean, source?: "startup" | "incoming" | "current", separate = false) {
-  let updates = new Updates();
+type Opened = { project: Omit<Project, "updates"> | null; paths: string[]; position: [number, number] | null; skipped: boolean; more: boolean; line?: number | null };
+function openChannel() {
+  const updates = new Updates();
   const channel = new Channel<Batch>(batch => {
     if (!document.hidden) updates.publish(batch);
   });
-  const result = await invoke<Opened | null>("choose_project", { file, source, active:previous?.id, separate, updates:channel });
+  return { updates, channel };
+}
+function resolveOpened(result: Opened | null, previous: Project | undefined, updates: Updates) {
   if (!result) return;
-  if (!result.project && previous) updates = previous.updates;
   const project = result.project ? { ...result.project, updates } : previous;
   return project && { ...result, project };
+}
+export async function chooseProject(previous: Project | undefined, file: boolean, source?: "startup" | "incoming" | "current", separate = false) {
+  const { updates, channel } = openChannel();
+  const result = await invoke<Opened | null>("choose_project", { file, source, active:previous?.id, separate, updates:channel });
+  return resolveOpened(result, previous, result?.project ? updates : previous?.updates ?? updates);
+}
+export async function openPath(previous: Project | undefined, raw: string) {
+  const { updates, channel } = openChannel();
+  const result = await invoke<Opened | null>("open_path", { raw, active:previous?.id, updates:channel });
+  return resolveOpened(result, previous, result?.project ? updates : previous?.updates ?? updates);
 }
 export const closeProject = (id: number) => invoke("close_project", { id });
 export const windowEdited = (edited: boolean, resumeQuit = false) => invoke("window_edited", { edited, resumeQuit });

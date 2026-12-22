@@ -20,6 +20,10 @@ export type Action =
   | { type: "resize"; ratio: number };
 
 export const isExternal = (path: string) => path.startsWith("/") || /^[a-z]:[\\/]|^\\\\/i.test(path);
+export const looksLikePath = (raw: string) => {
+  const value = raw.trim().replace(/^(['"])(.*)\1$/, "$2");
+  return isExternal(value) || /^~(?:[\\/]|$)|^file:\/\//i.test(value);
+};
 export const basename = (path: string) => path.slice(Math.max(path.lastIndexOf("/"), path.lastIndexOf("\\")) + 1);
 export const other = (group: Group): Group => group === 0 ? 1 : 0;
 export const inGroup = (state: Session, group: Group) => state.tabs.filter(tab => tab.group === group);
