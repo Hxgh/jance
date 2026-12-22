@@ -2,7 +2,10 @@ import { initial, isExternal, normalize, reduce, type Page, type Session, type T
 import type { Project } from "./bridge";
 
 export type Snapshot = { session: Session; sidebar: boolean };
-const key = (root: string) => "jance.view.2:" + root;
+function key(root: string) {
+  const path = root.replace(/^\\\\\?\\UNC\\/i, "\\\\").replace(/^\\\\\?\\/, "");
+  return "jance.view.2:" + path.replace(/^[a-z]:(?=[\\/])/, drive => drive.toUpperCase());
+}
 const lastWritten = new Map<string, string>();
 // Other windows can save or clear the same workspace.
 if (typeof window !== "undefined") window.addEventListener("storage", event => {

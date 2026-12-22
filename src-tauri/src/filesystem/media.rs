@@ -88,9 +88,9 @@ fn open(ws: &Workspace, id: u64, path: &str) -> Result<Source, String> {
     ws.streams.register(
         id,
         Stream {
+            revision: file_revision(&file, &meta)?,
             file: Mutex::new(file),
             size: meta.len(),
-            revision: file_revision(&meta)?,
             mime,
         },
     )
@@ -152,7 +152,7 @@ fn response(stream: &Stream, request: &Request<Vec<u8>>) -> Reply {
     if file
         .metadata()
         .ok()
-        .and_then(|m| file_revision(&m).ok())
+        .and_then(|m| file_revision(&file, &m).ok())
         .as_ref()
         != Some(&stream.revision)
     {

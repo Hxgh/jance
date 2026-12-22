@@ -107,7 +107,13 @@ pub fn save(
         file.set_permissions(meta.permissions())
             .map_err(|_| "read")?;
         drop(file);
-        fs::rename(&temp, &canonical).map_err(|_| "read".into())
+        fs::rename(&temp, &canonical).map_err(|err| {
+            if cfg!(windows) && matches!(err.raw_os_error(), Some(32 | 33)) {
+                "fileLocked".into()
+            } else {
+                "read".into()
+            }
+        })
     };
     if let Err(error) = replace() {
         let _ = fs::remove_file(&temp);

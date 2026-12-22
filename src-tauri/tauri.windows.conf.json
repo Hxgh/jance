@@ -12,5 +12,11 @@
         "decorations": false
       }
     ]
+  },
+  "bundle": {
+    "windows": {
+      "webviewInstallMode": { "type": "downloadBootstrapper", "silent": true },
+      "nsis": { "languages": ["SimpChinese", "English"], "installMode": "currentUser" }
+    }
   }
 }

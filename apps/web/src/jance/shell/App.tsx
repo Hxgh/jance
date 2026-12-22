@@ -6,7 +6,7 @@ import { Menu, MenuItem, MenuPopup, MenuTrigger } from "~/components/ui/menu";
 import { Tooltip } from "~/components/ui/tooltip";
 import { FileExplorerPane } from "../explorer/FileExplorerPane";
 import { useWindowTheme } from "~/hooks/useTheme";
-import { absolutePath, activateProject, chooseProject, closeProject, gitChanges, historyActivate, historyList, newWindow, openPath, updateDock, windowEdited, type Change, type HistoryEntry, type Project } from "../core/bridge";
+import { absolutePath, activateProject, chooseProject, closeProject, gitChanges, historyActivate, historyList, newWindow, openPath, syncSnapButton, updateDock, windowEdited, type Change, type HistoryEntry, type Project } from "../core/bridge";
 import { activeTab, isExternal, other, reduce, stripTabs, type Action, type Destination, type Group, type Tab } from "../core/tabs";
 import { dropDestination, useDrops } from "../core/drop";
 import { remember, restore, type Snapshot } from "../core/session";
@@ -245,6 +245,7 @@ function Workbench({ documents, project, incoming, open, submitPath, error, loca
   const actions = useGitActions(project, changes, gitError,
     repository && (activeTab(state, 0)?.kind === "review" || activeTab(state, 1)?.kind === "review"));
   const titlebar = useRef<HTMLElement>(null);
+  const [maximized, setMaximized] = useState(false);
   const winControls = useRef<HTMLDivElement>(null);
   const bodyRef = useRef<HTMLDivElement>(null);
   const syncDrawerWidth = useCallback((next: number) => {
@@ -254,7 +255,14 @@ function Workbench({ documents, project, incoming, open, submitPath, error, loca
     const win = getCurrentWindow();
     return setupWindowChrome(titlebar.current!, {
       minimize:() => win.minimize(), toggleMaximize:() => win.toggleMaximize(),
-      isMaximized:() => win.isMaximized(), isFullscreen:() => win.isFullscreen(), close:() => win.close(),
+      isMaximized:async () => {
+        const value = await win.isMaximized();
+        if (!mac) setMaximized(value);
+        return value;
+      },
+      syncSnapButton,
+      onSnapState:cb => win.listen<Parameters<typeof cb>[0]>("win-max-state", ({ payload }) => cb(payload)),
+      isFullscreen:() => win.isFullscreen(), close:() => win.close(),
       onResized:callback => win.onResized(callback),
       onFocusChanged:callback => win.onFocusChanged(({payload}) => callback(payload)),
     }, winControls.current);
@@ -477,13 +485,13 @@ function Workbench({ documents, project, incoming, open, submitPath, error, loca
       </Tooltip>
     </div>
     <div ref={winControls} className="kit-win-controls" data-win-controls hidden>
-      <button className="kit-win-btn" type="button" data-win-min aria-label="Minimize">
+      <button className="kit-win-btn" type="button" data-win-min aria-label={t("minimize")}>
         <svg viewBox="0 0 10 10" aria-hidden="true"><path d="M1.5 5h7" /></svg>
       </button>
-      <button className="kit-win-btn" type="button" data-win-max aria-label="Maximize">
+      <button className="kit-win-btn" type="button" data-win-max aria-label={t(maximized ? "restore" : "maximize")}>
         <svg viewBox="0 0 10 10" aria-hidden="true"><path d="M1.5 1.5h7v7h-7z" /></svg>
       </button>
-      <button className="kit-win-btn kit-win-close" type="button" data-win-close aria-label="Close">
+      <button className="kit-win-btn kit-win-close" type="button" data-win-close aria-label={t("closeWindow")}>
         <svg viewBox="0 0 10 10" aria-hidden="true"><path d="M2 2l6 6M8 2L2 8" /></svg>
       </button>
     </div>

@@ -177,6 +177,12 @@ test("saved views restore splits, pins and positions by workspace, not by projec
     assert.deepEqual(restore(project),view);
     assert.equal(restore({...project,root:"/b/demo"}).session.tabs.length,0);
     const key = [...data.keys()][0];
+    assert.equal(key, "jance.view.2:/a/demo");
+    remember("\\\\?\\c:\\demo", view);
+    assert.deepEqual(restore({...project, root:"C:\\demo"}), view);
+    remember("\\\\?\\UNC\\server\\share", view);
+    assert.deepEqual(restore({...project, root:"\\\\server\\share"}), view);
+    assert.equal(restore({...project, root:"C:\\Demo"}).session.tabs.length, 0);
     // Legacy persisted snapshots containing width still restore cleanly.
     data.set(key, JSON.stringify({ ...view, width:225 }));
     assert.deepEqual(restore(project), view);

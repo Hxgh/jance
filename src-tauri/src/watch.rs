@@ -1,6 +1,7 @@
 #[cfg(test)]
 mod tests;
 
+use crate::desktop::normalized_path;
 use notify::{Config, Event, RecommendedWatcher, RecursiveMode::*, Watcher};
 use std::{
     collections::BTreeSet,
@@ -24,15 +25,16 @@ struct Scope {
 
 impl Scope {
     fn record(&self, batch: &mut Batch, path: &Path) -> bool {
+        let path = normalized_path(path);
         if self.file {
-            if path != self.root {
+            if path != normalized_path(&self.root) {
                 return false;
             }
             batch.full = true;
             return true;
         }
         for dir in &self.metadata {
-            if let Ok(rel) = path.strip_prefix(dir) {
+            if let Ok(rel) = path.strip_prefix(normalized_path(dir)) {
                 if rel.starts_with("refs")
                     || rel == Path::new("info/exclude")
                     || matches!(
@@ -46,7 +48,7 @@ impl Scope {
                 return false;
             }
         }
-        let Ok(rel) = path.strip_prefix(&self.root) else {
+        let Ok(rel) = path.strip_prefix(normalized_path(&self.root)) else {
             return false;
         };
         if rel.starts_with(".git") {

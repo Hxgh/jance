@@ -116,7 +116,13 @@ jobs:
 
       - name: Install Rust
         shell: bash
-        run: rustup toolchain install 1.90.0 --profile minimal --component clippy && rustup default 1.90.0
+        run: rustup toolchain install 1.90.0 --profile minimal --component rustfmt,clippy && rustup default 1.90.0
+
+      - name: Check privacy and Rust formatting
+        shell: bash
+        run: |
+          node scripts/check-public.mjs
+          cargo +1.90.0 fmt --manifest-path src-tauri/Cargo.toml --check
 
       - name: Cache Rust build artifacts
         uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2

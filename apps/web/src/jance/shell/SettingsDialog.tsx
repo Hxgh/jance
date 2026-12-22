@@ -3,11 +3,13 @@ import { ChevronDown, Info, Keyboard, SlidersHorizontal } from "lucide-react";
 import { setAppearance } from "~/hooks/useTheme";
 import { sections } from "../kit/panel";
 import type { ThemeMode } from "../kit/settings";
-import { getExternalFileOpenMode, setExternalFileOpenMode, type ExternalFileOpenMode } from "../core/bridge";
+import { getQuitOnLastWindow, setQuitOnLastWindow, getExternalFileOpenMode, setExternalFileOpenMode, type ExternalFileOpenMode } from "../core/bridge";
 import { setDrawerSide, useDrawerSide, type DrawerSide } from "../core/layout";
 import { useMessages } from "../core/i18n";
 import { ShortcutSettings } from "./ShortcutSettings";
 import { version } from "../../../../../package.json";
+
+const mac = /Mac/.test(navigator.platform);
 
 export function SettingsDialog({ locale, theme, changeLocale, close }: {
   locale: string; theme: ThemeMode; changeLocale: (locale: string) => void; close: () => void;
@@ -16,9 +18,13 @@ export function SettingsDialog({ locale, theme, changeLocale, close }: {
   const drawerSide = useDrawerSide();
   const dialog = useRef<HTMLDialogElement>(null);
   const [mode, setMode] = useState<ExternalFileOpenMode>();
+  const [quit, setQuit] = useState<boolean>();
   const [pending, setPending] = useState(false);
   const report = (detail: unknown) => window.dispatchEvent(new CustomEvent("file-error", { detail }));
-  useEffect(() => { void getExternalFileOpenMode().then(setMode, report); }, []);
+  useEffect(() => {
+    void getExternalFileOpenMode().then(setMode, report);
+    if (mac) void getQuitOnLastWindow().then(setQuit, report);
+  }, []);
   useLayoutEffect(() => {
     const el = dialog.current!;
     el.showModal();
@@ -110,6 +116,19 @@ export function SettingsDialog({ locale, theme, changeLocale, close }: {
                 <ChevronDown />
               </div>
             </div>
+            {mac && <div className="kit-row">
+              <div>
+                <div>{t("quitOnLastWindow")}</div>
+                <p>{t("quitOnLastWindowDesc")}</p>
+              </div>
+              <input type="checkbox" role="switch" aria-label={t("quitOnLastWindow")}
+                checked={quit ?? false} disabled={quit === undefined || pending}
+                onChange={event => {
+                  const next = event.target.checked;
+                  setPending(true);
+                  void setQuitOnLastWindow(next).then(() => setQuit(next), report).finally(() => setPending(false));
+                }} />
+            </div>}
           </div>
         </section>
 

@@ -93,7 +93,7 @@ export function Finder({ id, content, close, dispatch, group, tabs, onOpenPath }
           className={content ? "find-hit with-text" : "find-hit"} aria-selected={row === activeIndex} title={path}
           onClick={e => select(row, e.metaKey || e.ctrlKey)}>
           <File /><span className="find-name">{basename(path)}{line ? ":" + line : ""}</span>
-          <span className="find-path">{path.slice(0, path.lastIndexOf("/") + 1)}</span>
+          <span className="find-path">{path.slice(0, Math.max(path.lastIndexOf("/"), path.lastIndexOf("\\")) + 1)}</span>
           {content && <span className="find-text">{text}</span>}
         </button>;
       })}

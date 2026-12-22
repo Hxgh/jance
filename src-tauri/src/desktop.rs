@@ -1,4 +1,8 @@
-use std::{fs, path::PathBuf};
+use std::{
+    borrow::Cow,
+    fs,
+    path::{Path, PathBuf},
+};
 use tauri::{Emitter, Manager, WebviewWindow};
 use tauri_plugin_opener::OpenerExt;
 
@@ -402,6 +406,25 @@ pub const OPEN_EXTENSIONS: &[&str] = &[
 ];
 
 // Never accept a program name or command line from the WebView.
+fn strip_verbatim_str(raw: &str) -> Cow<'_, str> {
+    if let Some(unc) = raw.strip_prefix(r"\\?\UNC\") {
+        return Cow::Owned(format!(r"\\{unc}"));
+    }
+    Cow::Borrowed(raw.strip_prefix(r"\\?\").unwrap_or(raw))
+}
+
+pub fn normalized_path(path: &Path) -> Cow<'_, Path> {
+    match path.to_str().map(strip_verbatim_str) {
+        Some(Cow::Borrowed(raw)) => Cow::Borrowed(Path::new(raw)),
+        Some(Cow::Owned(raw)) => Cow::Owned(raw.into()),
+        None => Cow::Borrowed(path),
+    }
+}
+
+pub fn clean_path(path: &Path) -> PathBuf {
+    normalized_path(path).into_owned()
+}
+
 pub fn vscode() -> Option<PathBuf> {
     #[cfg(target_os = "macos")]
     let candidates = [
@@ -415,6 +438,14 @@ pub fn vscode() -> Option<PathBuf> {
             .map(|p| PathBuf::from(p).join("Programs/Microsoft VS Code/Code.exe")),
         std::env::var_os("ProgramFiles")
             .map(|p| PathBuf::from(p).join("Microsoft VS Code/Code.exe")),
+        std::env::var_os("ProgramFiles(x86)")
+            .map(|p| PathBuf::from(p).join("Microsoft VS Code/Code.exe")),
+        std::env::var_os("PATH").and_then(|paths| {
+            std::env::split_paths(&paths)
+                .filter(|dir| dir.is_absolute())
+                .map(|dir| dir.join("Code.exe"))
+                .find(|path| path.is_file())
+        }),
     ];
     #[cfg(not(any(windows, target_os = "macos")))]
     let candidates =
@@ -449,9 +480,10 @@ pub async fn file_action(
     if !item.is_file() && !item.is_dir() {
         return Err("read".into());
     }
+    let item = clean_path(&item);
     match action.as_str() {
         "vscode" => {
-            let editor = vscode().ok_or("openError")?;
+            let editor = clean_path(&vscode().ok_or("openError")?);
             app.opener()
                 .open_path(item.to_string_lossy(), Some(editor.to_string_lossy()))
         }
@@ -599,6 +631,16 @@ mod tests {
     }
 
     #[test]
+    fn strips_windows_verbatim_prefixes() {
+        assert_eq!(
+            strip_verbatim_str(r"\\?\UNC\server\share"),
+            r"\\server\share"
+        );
+        assert_eq!(strip_verbatim_str(r"\\?\C:\dir"), r"C:\dir");
+        assert_eq!(strip_verbatim_str("/dir"), "/dir");
+    }
+
+    #[test]
     fn resolve_user_path_handles_quotes_home_urls_escapes_lines_and_errors() {
         let tmp = tempfile::tempdir().unwrap();
         let home = tmp.path().canonicalize().unwrap();
@@ -606,8 +648,6 @@ mod tests {
         fs::create_dir(&dir).unwrap();
         let file = dir.join("note file.md");
         fs::write(&file, "hello\nworld\n").unwrap();
-        let colon = home.join("a:12");
-        fs::write(&colon, "literal").unwrap();
 
         assert_eq!(
             resolve_user_path("   ", None, Some(&home)),
@@ -648,17 +688,29 @@ mod tests {
             (file.clone(), None)
         );
         assert_eq!(
+            resolve_user_path("file://[::1/bad", None, Some(&home)),
+            Err("pathInvalid")
+        );
+        // On Windows, `url.to_file_path()` maps non-empty hosts to UNC paths,
+        // so `file://invalid/%` resolves as a missing network path instead.
+        #[cfg(not(windows))]
+        assert_eq!(
             resolve_user_path("file://invalid/%", None, Some(&home)),
             Err("pathInvalid")
         );
-        assert_eq!(
-            resolve_user_path(&format!("{}:9", colon.display()), None, Some(&home)).unwrap(),
-            (colon.clone(), Some(9))
-        );
-        assert_eq!(
-            resolve_user_path(&colon.display().to_string(), None, Some(&home)).unwrap(),
-            (colon, None)
-        );
+        #[cfg(not(windows))]
+        {
+            let colon = home.join("a:12");
+            fs::write(&colon, "literal").unwrap();
+            assert_eq!(
+                resolve_user_path(&format!("{}:9", colon.display()), None, Some(&home)).unwrap(),
+                (colon.clone(), Some(9))
+            );
+            assert_eq!(
+                resolve_user_path(&colon.display().to_string(), None, Some(&home)).unwrap(),
+                (colon, None)
+            );
+        }
         assert_eq!(
             resolve_user_path(&format!("{}:12", dir.display()), None, Some(&home)).unwrap(),
             (dir.clone(), None)

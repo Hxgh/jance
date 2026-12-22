@@ -18,11 +18,42 @@ mod workspace;
 #[allow(dead_code)]
 mod macos;
 
+#[cfg(windows)]
+#[rustfmt::skip]
+#[path = "kit/windows.rs"]
+#[allow(clippy::manual_div_ceil)]
+mod windows_platform;
+
 use std::sync::{atomic::Ordering, Arc};
 use tauri::{Manager, WebviewWindow};
 use tauri_plugin_dialog::DialogExt;
 use tauri_plugin_dialog::MessageDialogButtons;
 use workspace::{Project, Workspace};
+
+#[derive(serde::Deserialize)]
+#[cfg_attr(not(windows), allow(dead_code))]
+struct SnapRect {
+    visible: bool,
+    x: i32,
+    y: i32,
+    width: i32,
+    height: i32,
+}
+
+#[tauri::command]
+fn sync_snap_button(window: WebviewWindow, rect: SnapRect) {
+    #[cfg(windows)]
+    windows_platform::sync_snap_button(
+        &window,
+        rect.visible,
+        rect.x,
+        rect.y,
+        rect.width,
+        rect.height,
+    );
+    #[cfg(not(windows))]
+    let _ = (window, rect);
+}
 
 #[tauri::command]
 fn set_external_file_open_mode(window: WebviewWindow, mode: String) -> Result<(), String> {
@@ -44,6 +75,45 @@ fn get_external_file_open_mode(window: WebviewWindow) -> Result<String, String> 
         .map_err(|_| "config")?
         .join("external-file-open-mode.json");
     Ok(read_open_mode(&path).as_str().into())
+}
+
+#[cfg(any(target_os = "macos", test))]
+fn read_quit_on_last_window(path: &std::path::Path) -> bool {
+    std::fs::read(path)
+        .ok()
+        .and_then(|bytes| serde_json::from_slice(&bytes).ok())
+        .unwrap_or(false)
+}
+
+#[cfg(target_os = "macos")]
+#[tauri::command]
+fn get_quit_on_last_window(app: tauri::AppHandle) -> Result<bool, String> {
+    let dir = app.path().app_config_dir().map_err(|_| "config")?;
+    Ok(read_quit_on_last_window(
+        &dir.join("quit-on-last-window.json"),
+    ))
+}
+
+#[cfg(target_os = "macos")]
+#[tauri::command]
+fn set_quit_on_last_window(app: tauri::AppHandle, quit: bool) -> Result<(), String> {
+    let dir = app.path().app_config_dir().map_err(|_| "config")?;
+    std::fs::create_dir_all(&dir).map_err(|_| "config")?;
+    std::fs::write(dir.join("quit-on-last-window.json"), quit.to_string())
+        .map_err(|_| "config".into())
+}
+
+#[test]
+fn quit_preference_round_trip_and_fallback() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("quit-on-last-window.json");
+    assert!(!read_quit_on_last_window(&path));
+    for quit in [true, false] {
+        std::fs::write(&path, quit.to_string()).unwrap();
+        assert_eq!(read_quit_on_last_window(&path), quit);
+    }
+    std::fs::write(&path, "broken").unwrap();
+    assert!(!read_quit_on_last_window(&path));
 }
 
 fn read_open_mode(path: &std::path::Path) -> routing::ExternalFileOpenMode {
@@ -407,18 +477,19 @@ async fn git_action(
                 _ => return Err("gitError".into()),
             }[zh as usize];
             let body = if discard {
-                let trash = cfg!(target_os = "macos");
+                let trash = cfg!(any(target_os = "macos", windows));
+                let (bin_zh, bin_en) = if cfg!(windows) { ("回收站", "Recycle Bin") } else { ("废纸篓", "Trash") };
                 let summary = if count == 1 {
                     let target = &paths[0];
                     if preview.untracked_count == 1 {
                         if zh {
                             if trash {
-                                format!("将未跟踪文件移到废纸篓：\n{target}")
+                                format!("将未跟踪文件移到{bin_zh}：\n{target}")
                             } else {
                                 format!("永久删除未跟踪文件（不可撤销）：\n{target}")
                             }
                         } else if trash {
-                            format!("Move untracked file to Trash:\n{target}")
+                            format!("Move untracked file to {bin_en}:\n{target}")
                         } else {
                             format!("Permanently delete untracked file (cannot be undone):\n{target}")
                         }
@@ -433,21 +504,21 @@ async fn git_action(
                     match (tracked > 0, untracked > 0, zh) {
                         (true, true, true) => format!(
                             "还原 {tracked} 个已修改文件（不可撤销），并将 {untracked} 个未跟踪文件{}。",
-                            if trash { "移到废纸篓" } else { "永久删除" }
+                            if trash { &format!("移到{bin_zh}") } else { "永久删除" }
                         ),
                         (true, true, false) => format!(
                             "Restore {tracked} modified files (cannot be undone) and {} {untracked} untracked files.",
-                            if trash { "move to Trash" } else { "permanently delete" }
+                            if trash { &format!("move to {bin_en}") } else { "permanently delete" }
                         ),
                         (true, false, true) => format!("还原 {tracked} 个已修改文件的未暂存更改（不可撤销）。"),
                         (true, false, false) => format!("Restore unstaged changes in {tracked} files (cannot be undone)."),
                         (false, true, true) => format!(
                             "将 {untracked} 个未跟踪文件{}。",
-                            if trash { "移到废纸篓" } else { "永久删除（不可撤销）" }
+                            if trash { &format!("移到{bin_zh}") } else { "永久删除（不可撤销）" }
                         ),
                         _ => format!(
                             "{} {untracked} untracked files.",
-                            if trash { "Move to Trash" } else { "Permanently delete (cannot be undone)" }
+                            if trash { &format!("Move to {bin_en}") } else { "Permanently delete (cannot be undone)" }
                         ),
                     }
                 };
@@ -665,12 +736,122 @@ async fn git_batch_patches(
     .map_err(|_| "gitError")?
 }
 
+fn route_external_paths(app: &tauri::AppHandle, paths: Vec<std::path::PathBuf>) {
+    let windows = app.webview_windows();
+    let focused = windows
+        .values()
+        .find(|w| w.is_focused().unwrap_or(false))
+        .map(|w| w.label().to_owned());
+    let mode = app
+        .path()
+        .app_config_dir()
+        .ok()
+        .map(|dir| read_open_mode(&dir.join("external-file-open-mode.json")))
+        .unwrap_or_default();
+    let state = app.state::<windows::Windows>();
+    if windows.is_empty() && mode != routing::ExternalFileOpenMode::NewWindow {
+        if !paths.is_empty() {
+            let _ = windows::create(
+                app,
+                Some(desktop::Request {
+                    paths,
+                    position: None,
+                }),
+            );
+        }
+        return;
+    }
+    let snapshots = state
+        .snapshot()
+        .into_iter()
+        .map(|(label, state)| {
+            let workspaces = state.workspace_snapshot();
+            routing::WindowSnapshot {
+                focused: focused.as_deref() == Some(label.as_str()),
+                standalone: workspaces.iter().all(|(_, _, folder)| !*folder),
+                workspaces: workspaces
+                    .into_iter()
+                    .map(|(id, root, folder)| routing::WorkspaceSnapshot { id, root, folder })
+                    .collect(),
+                label,
+            }
+        })
+        .collect::<Vec<_>>();
+    let single = paths.len() == 1;
+    for path in paths {
+        if mode == routing::ExternalFileOpenMode::DocumentWindow
+            && single
+            && dock::focus_opened(app, &path, focused.as_deref())
+        {
+            continue;
+        }
+        let target = routing::route_external_path(
+            &path,
+            path.is_dir(),
+            mode,
+            &snapshots,
+            focused.as_deref(),
+        );
+        match target {
+            routing::OpenTarget::ExistingWorkspace { window, workspace } => {
+                use tauri::Emitter;
+                let Some(target) = windows.get(&window) else {
+                    continue;
+                };
+                dock::focus(target);
+                // Activate and open atomically: a subsequent Opened URL can
+                // target another workspace before the webview drains its queue.
+                if let Ok(ws) = windows::workspace(target, workspace) {
+                    if let Ok(key) = ws.attach(workspace, path, |_| {}) {
+                        let _ = app.emit_to(
+                            target.label(),
+                            "dock-select",
+                            serde_json::json!({"id":workspace,"path":key}),
+                        );
+                    }
+                }
+            }
+            routing::OpenTarget::ExistingWindow { window } => {
+                if let Some(target) = windows.get(&window) {
+                    dock::focus(target);
+                }
+                desktop::receive(app, &window, vec![path], None);
+            }
+            routing::OpenTarget::NewWindow => {
+                let request = desktop::Request {
+                    paths: vec![path],
+                    position: None,
+                };
+                let _ = windows::create(app, Some(request));
+            }
+        }
+    }
+}
+
 pub fn run() {
     let launch: Vec<_> = std::env::args_os()
         .skip(1)
         .filter_map(|p| std::path::PathBuf::from(p).canonicalize().ok())
         .collect();
-    let app = tauri::Builder::default()
+    let app = tauri::Builder::default();
+    #[cfg(not(target_os = "macos"))]
+    let app = app.plugin(tauri_plugin_single_instance::init(|app, args, cwd| {
+        let cwd = std::path::Path::new(&cwd);
+        let paths: Vec<_> = args
+            .into_iter()
+            .skip(1)
+            .filter_map(|arg| cwd.join(arg).canonicalize().ok())
+            .filter(|path| path.is_file() || path.is_dir())
+            .collect();
+        if !paths.is_empty() {
+            route_external_paths(app, paths);
+        } else if let Some(window) = app.webview_windows().values().next() {
+            dock::focus(window);
+        } else {
+            let _ = windows::create(app, None);
+        }
+    }));
+    let app = app
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_opener::init())
         .manage(windows::Windows::default())
@@ -696,6 +877,11 @@ pub fn run() {
             _ => (),
         })
         .invoke_handler(tauri::generate_handler![
+            sync_snap_button,
+            #[cfg(target_os = "macos")]
+            get_quit_on_last_window,
+            #[cfg(target_os = "macos")]
+            set_quit_on_last_window,
             choose_project,
             open_path,
             set_external_file_open_mode,
@@ -769,6 +955,8 @@ pub fn run() {
         let window = app.get_webview_window("main").unwrap();
         #[cfg(target_os = "macos")]
         macos::unified_compact(&window)?;
+        #[cfg(windows)]
+        windows_platform::configure_webview(&window);
         desktop::restore_window(&window);
         Ok(())
     })
@@ -781,7 +969,7 @@ pub fn run() {
             // window. Keep the regular Dock app, not a hidden WebView.
             tauri::RunEvent::ExitRequested {
                 api, code: None, ..
-            } => {
+            } if !get_quit_on_last_window(app.clone()).unwrap_or(false) => {
                 api.prevent_exit();
                 dock::set_idle(app, true);
                 return;
@@ -797,105 +985,11 @@ pub fn run() {
         }
         #[cfg(target_os = "macos")]
         if let tauri::RunEvent::Opened { ref urls } = event {
-            let windows = app.webview_windows();
-            let focused = windows
-                .values()
-                .find(|w| w.is_focused().unwrap_or(false))
-                .map(|w| w.label().to_owned());
-            let mode = app
-                .path()
-                .app_config_dir()
-                .ok()
-                .map(|dir| read_open_mode(&dir.join("external-file-open-mode.json")))
-                .unwrap_or_default();
-            let state = app.state::<windows::Windows>();
-            if windows.is_empty() && mode != routing::ExternalFileOpenMode::NewWindow {
-                let paths: Vec<_> = urls
-                    .iter()
-                    .filter_map(|url| url.to_file_path().ok()?.canonicalize().ok())
-                    .collect();
-                if !paths.is_empty() {
-                    let _ = windows::create(
-                        app,
-                        Some(desktop::Request {
-                            paths,
-                            position: None,
-                        }),
-                    );
-                }
-                return;
-            }
-            let snapshots = state
-                .snapshot()
-                .into_iter()
-                .map(|(label, state)| {
-                    let workspaces = state.workspace_snapshot();
-                    routing::WindowSnapshot {
-                        focused: focused.as_deref() == Some(label.as_str()),
-                        standalone: workspaces.iter().all(|(_, _, folder)| !*folder),
-                        workspaces: workspaces
-                            .into_iter()
-                            .map(|(id, root, folder)| routing::WorkspaceSnapshot {
-                                id,
-                                root,
-                                folder,
-                            })
-                            .collect(),
-                        label,
-                    }
-                })
-                .collect::<Vec<_>>();
-            for path in urls
+            let paths = urls
                 .iter()
                 .filter_map(|url| url.to_file_path().ok()?.canonicalize().ok())
-            {
-                if mode == routing::ExternalFileOpenMode::DocumentWindow
-                    && urls.len() == 1
-                    && dock::focus_opened(app, &path, focused.as_deref())
-                {
-                    continue;
-                }
-                let target = routing::route_external_path(
-                    &path,
-                    path.is_dir(),
-                    mode,
-                    &snapshots,
-                    focused.as_deref(),
-                );
-                match target {
-                    routing::OpenTarget::ExistingWorkspace { window, workspace } => {
-                        use tauri::Emitter;
-                        let Some(target) = windows.get(&window) else {
-                            continue;
-                        };
-                        dock::focus(target);
-                        // Activate and open atomically: a subsequent Opened URL can
-                        // target another workspace before the webview drains its queue.
-                        if let Ok(ws) = windows::workspace(target, workspace) {
-                            if let Ok(key) = ws.attach(workspace, path, |_| {}) {
-                                let _ = app.emit_to(
-                                    target.label(),
-                                    "dock-select",
-                                    serde_json::json!({"id":workspace,"path":key}),
-                                );
-                            }
-                        }
-                    }
-                    routing::OpenTarget::ExistingWindow { window } => {
-                        if let Some(target) = windows.get(&window) {
-                            dock::focus(target);
-                        }
-                        desktop::receive(app, &window, vec![path], None);
-                    }
-                    routing::OpenTarget::NewWindow => {
-                        let request = desktop::Request {
-                            paths: vec![path],
-                            position: None,
-                        };
-                        let _ = windows::create(app, Some(request));
-                    }
-                }
-            }
+                .collect();
+            route_external_paths(app, paths);
         }
         if let tauri::RunEvent::ExitRequested { .. } = event {
             desktop::save_window(app);

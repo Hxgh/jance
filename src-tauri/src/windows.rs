@@ -140,6 +140,8 @@ pub fn create(app: &tauri::AppHandle, request: Option<Request>) -> Result<(), St
     let result = tauri::WebviewWindowBuilder::from_config(app, &config)
         .and_then(|builder| builder.visible(false).build())
         .and_then(|window| {
+            #[cfg(windows)]
+            crate::windows_platform::configure_webview(&window);
             #[cfg(target_os = "macos")]
             crate::macos::unified_compact(&window)?;
             #[cfg(target_os = "macos")]

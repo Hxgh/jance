@@ -33,6 +33,8 @@ const zh = {
   rootOnly:"请打开仓库根目录后切换分支", noCommits:"暂无提交", detached:"分离的 HEAD",
   mediaError:"当前系统无法播放此文件", diagramError:"无法预览此图，请查看源码", tableError:"无法以表格显示，请查看源码",
   documentLarge:"文件超过预览上限（PDF 512 MiB，Office 32 MiB）", changed:"文件已更改，请刷新", documentError:"无法预览此文档",
+  minimize:"最小化", maximize:"最大化", restore:"还原", fileLocked:"文件正被其他程序占用，请关闭后重试",
+  quitOnLastWindow:"关闭最后一个窗口时退出", quitOnLastWindowDesc:"关闭此项后，简策会继续运行，可从程序坞重新打开窗口。",
   newWindow:"新建窗口", closeWindow:"关闭窗口", inWindow:"在新窗口打开", folderWindow:"在新窗口打开文件夹", addProject:"添加文件夹到此窗口", externalOpenMode:"外部文件打开方式", documentWindow:"文档窗口", activeWindow:"当前窗口",
   closeProject:"关闭项目", projects:"项目", appearance:"外观", light:"浅色", dark:"深色",
   addTab:"新建标签页", browse:"浏览文件", filter:"搜索文件", openIn:"打开方式", vscode:"在 VS Code 中打开", up:"上一级", more:"显示更多",
@@ -92,6 +94,8 @@ const en: typeof zh = {
   rootOnly:"Open the repository root to switch branches", noCommits:"No commits yet", detached:"Detached HEAD",
   mediaError:"This system cannot play the file", diagramError:"Cannot preview diagram. View the source instead.", tableError:"Cannot display table. View the source instead.",
   documentLarge:"Preview limit exceeded (PDF 512 MiB, Office 32 MiB)", changed:"File changed. Refresh to reload.", documentError:"Cannot preview this document",
+  minimize:"Minimize", maximize:"Maximize", restore:"Restore", fileLocked:"File is in use by another program",
+  quitOnLastWindow:"Quit when the last window closes", quitOnLastWindowDesc:"When off, Jance keeps running so you can reopen a window from the Dock.",
   newWindow:"New window", closeWindow:"Close window", inWindow:"Open in new window", folderWindow:"Open folder in new window", addProject:"Add folder to this window", externalOpenMode:"External file open mode", documentWindow:"Document window", activeWindow:"Active window",
   closeProject:"Close project", projects:"Projects", appearance:"Appearance", light:"Light", dark:"Dark",
   addTab:"New tab", browse:"Browse files", filter:"Search files", openIn:"Open in", vscode:"Open in VS Code", up:"Parent folder", more:"Show more",
@@ -128,7 +132,7 @@ export const Language = createContext(messages("system"));
 export const useMessages = () => useContext(Language);
 export function saveErrorMessage(t: Translate, error: string) {
   return t(error === "large" ? "saveLarge" : error === "binary" ? "saveBinary" :
-    error === "readonly" ? "readonly" : error === "conflict" ? "diskChanged" : "saveFailed");
+    error === "fileLocked" || error === "readonly" ? error : error === "conflict" ? "diskChanged" : "saveFailed");
 }
 export function errorMessage(t: Translate, error: unknown) {
   return typeof error === "string" && Object.hasOwn(zh, error) ? t(error as keyof typeof zh) : t("unsupported");

@@ -44,6 +44,10 @@ export async function openPath(previous: Project | undefined, raw: string) {
   const result = await invoke<Opened | null>("open_path", { raw, active:previous?.id, updates:channel });
   return resolveOpened(result, previous, result?.project ? updates : previous?.updates ?? updates);
 }
+export const syncSnapButton = (rect: { visible:boolean; x:number; y:number; width:number; height:number }) =>
+  invoke<void>("sync_snap_button", { rect });
+export const getQuitOnLastWindow = () => invoke<boolean>("get_quit_on_last_window");
+export const setQuitOnLastWindow = (quit: boolean) => invoke<void>("set_quit_on_last_window", { quit });
 export const closeProject = (id: number) => invoke("close_project", { id });
 export const windowEdited = (edited: boolean, resumeQuit = false) => invoke("window_edited", { edited, resumeQuit });
 export const updateDock = (id: number, paths: string[], active: string | null, zh: boolean) =>

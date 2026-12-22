@@ -5,6 +5,24 @@ use notify::{
 };
 use std::{fs, process::Command};
 
+#[test]
+fn matches_verbatim_and_plain_windows_paths() {
+    let scope = Scope {
+        root: r"\\?\C:\dir\file".into(),
+        file: true,
+        metadata: vec![],
+    };
+    let mut batch = Batch::default();
+    assert!(scope.record(&mut batch, Path::new(r"C:\dir\file")));
+    assert!(batch.full);
+    let scope = Scope {
+        root: r"C:\dir".into(),
+        file: false,
+        metadata: vec![],
+    };
+    assert!(scope.record(&mut batch, &Path::new(r"\\?\C:\dir").join("file")));
+}
+
 fn run_git(root: &Path, args: &[&str]) {
     let result = Command::new("git")
         .current_dir(root)

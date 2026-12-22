@@ -160,7 +160,32 @@ fn remove_untracked_file(abs: &Path) -> Result<(), String> {
             .trashItemAtURL_resultingItemURL_error(&url, None)
             .map_err(|_| "gitError".to_owned())
     }
-    #[cfg(any(not(target_os = "macos"), test))]
+    #[cfg(all(windows, not(test)))]
+    {
+        use std::os::windows::ffi::OsStrExt;
+        use windows_sys::Win32::UI::Shell::{
+            SHFileOperationW, FOF_ALLOWUNDO, FOF_NOCONFIRMATION, FOF_NOERRORUI, FOF_SILENT,
+            FO_DELETE, SHFILEOPSTRUCTW,
+        };
+        let from: Vec<_> = crate::desktop::clean_path(abs)
+            .as_os_str()
+            .encode_wide()
+            .chain([0, 0])
+            .collect();
+        let mut op = SHFILEOPSTRUCTW {
+            wFunc: FO_DELETE,
+            pFrom: from.as_ptr(),
+            fFlags: (FOF_ALLOWUNDO | FOF_NOCONFIRMATION | FOF_NOERRORUI | FOF_SILENT) as u16,
+            ..Default::default()
+        };
+        // The double-NUL terminated source list lives through this synchronous call.
+        if unsafe { SHFileOperationW(&mut op) } == 0 && op.fAnyOperationsAborted == 0 {
+            Ok(())
+        } else {
+            Err("gitError".into())
+        }
+    }
+    #[cfg(any(not(any(target_os = "macos", windows)), test))]
     {
         std::fs::remove_file(abs).map_err(|_| "gitError".to_owned())
     }
@@ -383,7 +408,10 @@ fn run_bounded(cmd: &mut Command, input: Vec<u8>, timeout: Duration) -> Result<(
                 .args(["-9", "--", &format!("-{}", child.id())])
                 .output();
             #[cfg(windows)]
+            use std::os::windows::process::CommandExt;
+            #[cfg(windows)]
             let _ = Command::new("taskkill")
+                .creation_flags(0x08000000)
                 .args(["/F", "/T", "/PID", &child.id().to_string()])
                 .output();
             let _ = child.kill();

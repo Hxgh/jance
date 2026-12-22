@@ -295,7 +295,13 @@ fn save(app: &AppHandle, recent: &VecDeque<Item>) {
         let _ = fs::create_dir_all(parent);
     }
     if let Ok(bytes) = serde_json::to_vec(recent) {
-        let _ = fs::write(path, bytes);
+        let temp = path.with_extension(format!("{}.tmp", uuid::Uuid::new_v4()));
+        if fs::write(&temp, bytes)
+            .and_then(|_| fs::rename(&temp, path))
+            .is_err()
+        {
+            let _ = fs::remove_file(temp);
+        }
     }
 }
 
@@ -306,7 +312,7 @@ fn dock(app: &AppHandle) -> std::sync::MutexGuard<'_, Dock> {
         .unwrap_or_else(|e| e.into_inner())
 }
 
-#[cfg(any(target_os = "macos", test))]
+#[cfg(target_os = "macos")]
 fn title(item: &Item, entries: &[(&Item, Action)]) -> String {
     let mut name = item.name().display().to_string();
     if item.folder && !name.ends_with('/') {

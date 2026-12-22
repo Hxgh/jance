@@ -269,6 +269,9 @@ fn compare_commit_covers_root_normal_merge_subdir_and_special_paths() {
     let sub2 = root2.join("dir [例]");
     fs::create_dir(&sub2).unwrap();
     run(root2, &["init", "-b", "main"]);
+    #[cfg(windows)]
+    let special = ["-dash.txt", "例 [1].txt"];
+    #[cfg(not(windows))]
     let special = ["-dash.txt", "q\"uote.txt", "star*.txt", "例 [1].txt"];
     for name in special {
         fs::write(sub2.join(name), format!("init {name}\n")).unwrap();
@@ -285,6 +288,7 @@ fn compare_commit_covers_root_normal_merge_subdir_and_special_paths() {
     assert!(compare_patch(&sub2, "commit", &c0, "-dash.txt")
         .unwrap()
         .contains("+init -dash.txt"));
+    #[cfg(not(windows))]
     assert!(compare_patch(&sub2, "commit", &c0, "star*.txt")
         .unwrap()
         .contains("+init star*.txt"));
@@ -599,7 +603,11 @@ fn actions_reject_stale_invalid_subdirectory_and_locked_writes() {
     let sub = root.join("nested");
     fs::create_dir(&sub).unwrap();
     fs::write(root.join("untouched"), "one").unwrap();
-    for name in ["-dash", "例 [1].txt", "star*.txt", "star2.txt"] {
+    #[cfg(windows)]
+    let star = "star[2].txt";
+    #[cfg(not(windows))]
+    let star = "star*.txt";
+    for name in ["-dash", "例 [1].txt", star, "star2.txt"] {
         fs::write(sub.join(name), "one").unwrap();
     }
     assert!(!action_info(&sub).unwrap().at_root);
@@ -619,10 +627,10 @@ fn actions_reject_stale_invalid_subdirectory_and_locked_writes() {
     assert!(act(root, "stage", &["nested"], "").is_err());
     assert!(act(root, "stage", &["untouched", "missing"], "").is_err());
     assert!(output(root, &["ls-files"]).is_empty());
-    act(&sub, "stage", &["-dash", "例 [1].txt", "star*.txt"], "").unwrap();
+    act(&sub, "stage", &["-dash", "例 [1].txt", star], "").unwrap();
     assert_eq!(
         output(root, &["ls-files", "-z"]),
-        "nested/-dash\0nested/star*.txt\0nested/例 [1].txt\0"
+        format!("nested/-dash\0nested/{star}\0nested/例 [1].txt\0")
     );
     let previous = action_info(root).unwrap().token;
     fs::write(sub.join("-dash"), "two").unwrap();
@@ -642,7 +650,7 @@ fn actions_reject_stale_invalid_subdirectory_and_locked_writes() {
         "gitBusy"
     );
     fs::remove_file(lock).unwrap();
-    act(&sub, "unstage", &["-dash", "star*.txt"], "").unwrap();
+    act(&sub, "unstage", &["-dash", star], "").unwrap();
     assert_eq!(output(root, &["ls-files", "-z"]), "nested/例 [1].txt\0");
     assert_eq!(fs::read_to_string(sub.join("-dash")).unwrap(), "two");
     #[cfg(unix)]

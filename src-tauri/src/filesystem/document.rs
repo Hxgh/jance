@@ -1,5 +1,5 @@
 use std::{
-    fs::{self, File, Metadata},
+    fs::{File, Metadata},
     io::{Read, Seek, SeekFrom},
     path::{Path, PathBuf},
     time::UNIX_EPOCH,
@@ -125,7 +125,7 @@ fn open_validated(root: &Path, path: &str) -> Result<Document, String> {
         return Err("documentLarge".into());
     }
     check_magic(&mut file, kind)?;
-    let revision = file_revision(&meta)?;
+    let revision = file_revision(&file, &meta)?;
     Ok(Document {
         resolved,
         file,
@@ -151,7 +151,7 @@ fn check_magic(file: &mut File, kind: Kind) -> Result<(), String> {
     Ok(())
 }
 
-pub(super) fn file_revision(meta: &Metadata) -> Result<String, String> {
+pub(super) fn file_revision(_file: &File, meta: &Metadata) -> Result<String, String> {
     let modified = meta.modified().map_err(|_| "read")?;
     let (sign, dur) = match modified.duration_since(UNIX_EPOCH) {
         Ok(d) => ("", d),
@@ -169,7 +169,28 @@ pub(super) fn file_revision(meta: &Metadata) -> Result<String, String> {
             meta.ino()
         ))
     }
-    #[cfg(not(unix))]
+    #[cfg(windows)]
+    {
+        use std::os::windows::io::AsRawHandle;
+        use windows_sys::Win32::Storage::FileSystem::{
+            GetFileInformationByHandle, BY_HANDLE_FILE_INFORMATION,
+        };
+        let mut info = BY_HANDLE_FILE_INFORMATION::default();
+        // The borrowed file keeps the handle valid while Windows fills info.
+        if unsafe { GetFileInformationByHandle(_file.as_raw_handle(), &mut info) } == 0 {
+            return Err("read".into());
+        }
+        Ok(format!(
+            "{}:{sign}{}:{}:{}:{}:{}",
+            meta.len(),
+            dur.as_secs(),
+            dur.subsec_nanos(),
+            info.dwVolumeSerialNumber,
+            info.nFileIndexHigh,
+            info.nFileIndexLow
+        ))
+    }
+    #[cfg(not(any(unix, windows)))]
     {
         Ok(format!(
             "{}:{sign}{}:{}",
@@ -188,15 +209,23 @@ fn verify_unchanged(
     expected_revision: &str,
 ) -> Result<(), String> {
     let fd_meta = file.metadata().map_err(|_| "read")?;
-    if !fd_meta.is_file() || file_revision(&fd_meta)? != expected_revision {
+    if !fd_meta.is_file() || file_revision(file, &fd_meta)? != expected_revision {
         return Err("changed".into());
     }
     let current = resolve(root, path).map_err(|_| "changed".to_string())?;
     if current != resolved {
         return Err("changed".into());
     }
-    let path_meta = fs::metadata(&current).map_err(|_| "changed")?;
-    if !path_meta.is_file() || file_revision(&path_meta)? != expected_revision {
+    #[cfg(windows)]
+    let current_file = File::open(&current).map_err(|_| "changed")?;
+    #[cfg(windows)]
+    let (file, path_meta) = (
+        &current_file,
+        current_file.metadata().map_err(|_| "changed")?,
+    );
+    #[cfg(not(windows))]
+    let path_meta = std::fs::metadata(&current).map_err(|_| "changed")?;
+    if !path_meta.is_file() || file_revision(file, &path_meta)? != expected_revision {
         return Err("changed".into());
     }
     Ok(())
@@ -487,7 +516,7 @@ mod tests {
         );
         assert_eq!(inspect(&root, "doc.pdf").unwrap().size, 9);
 
-        #[cfg(unix)]
+        #[cfg(any(unix, windows))]
         {
             OpenOptions::new()
                 .write(true)
