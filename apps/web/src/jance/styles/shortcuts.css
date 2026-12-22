@@ -3,7 +3,8 @@
 .shortcut-bar { display: flex; align-items: center; gap: 8px; }
 .shortcut-search {
   display: flex; align-items: center; gap: 8px; flex: 1; min-width: 0; height: 32px; padding: 0 10px;
-  border: 1px solid var(--kit-edge); border-radius: 7px; background: var(--kit-bg); color: var(--kit-text);
+  border: 1px solid var(--input); border-radius: var(--control-radius); background: var(--kit-card); color: var(--kit-text);
+  transition: border-color var(--kit-dur) var(--kit-ease);
 }
 .shortcut-search > svg { width: 14px; height: 14px; flex: none; color: var(--kit-muted); }
 .shortcut-search > input {
@@ -11,7 +12,7 @@
   background: transparent; color: var(--kit-text); font: inherit; font-size: 12px;
 }
 .shortcut-search > input::placeholder { color: var(--kit-muted); }
-.shortcut-search:focus-within { border-color: var(--kit-text); }
+.shortcut-search:focus-within { border-color: var(--muted-foreground); }
 
 .shortcut-group { display: flex; flex-direction: column; gap: 6px; }
 .shortcut-group h3 { margin: 0; padding-left: 2px; font-size: 11px; font-weight: 500; color: var(--kit-muted); }
@@ -38,14 +39,3 @@
 .shortcut-resolve:hover { background: var(--kit-subtle); }
 
 .about-version { justify-self: end; }
-
-.commit-dialog textarea {
-  width: 100%; padding: 10px; resize: vertical; min-height: 96px; max-height: 50vh;
-  font: inherit; font-size: 12px; color: var(--kit-text); background: var(--kit-bg);
-  border: 1px solid var(--kit-edge); border-radius: 7px; outline: none;
-}
-.commit-dialog textarea:focus { border-color: var(--kit-text); }
-.commit-dialog .kit-btn.primary kbd {
-  background: color-mix(in srgb, var(--kit-bg) 18%, transparent);
-  color: inherit;
-}

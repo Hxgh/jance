@@ -2,6 +2,12 @@ import { translator } from "../kit/i18n";
 import { createContext, useContext } from "react";
 
 const zh = {
+  edit:"编辑", finishEdit:"完成编辑", save:"保存", discard:"放弃更改", discardAll:"放弃全部未暂存更改", unsaved:"有未保存的更改",
+  saveQuestion:"保存更改？", dontSave:"不保存", cancel:"取消", saveClose:"保存并关闭",
+  saveAllClose:"保存全部并关闭", discardClose:"放弃更改并关闭",
+  saveQuit:"保存并继续退出", discardQuit:"放弃更改并继续退出",
+  diskChanged:"文件已在外部修改", reload:"重新加载", overwrite:"覆盖保存", readonly:"文件为只读，无法保存",
+  saveFailed:"无法保存文件", saveLarge:"保存内容超过 2 MiB", saveBinary:"内容包含空字符，无法保存",
   done:"完成", drawerSide:"文件树位置", drawerLeft:"左侧", drawerRight:"右侧",
   appearanceDesc:"应用界面配色主题，可跟随系统自动切换",
   languageDesc:"界面显示语言，即时生效",
@@ -17,7 +23,10 @@ const zh = {
   gitTimeout:"Git 操作超时，请检查仓库状态", copyHash:"复制提交哈希", copySubject:"复制提交标题",
   gitRoot:"打开仓库根目录后可以提交和同步", gitConflict:"请先在编辑器中解决冲突",
   completed:"已完成", tracked:"跟踪分支", gitErrorAction:"Git 操作未完成，请检查仓库状态与访问权限",
-  treeView:"切换到树状视图", listView:"切换到列表视图",
+  treeView:"切换到树状视图", listView:"切换到列表视图", groupedView:"切换到分组列表",
+  behind:"远程有新提交，请先拉取", commitSavedPushFailed:"已提交到本地，但推送失败，请稍后重试推送",
+  gitDiverged:"本地与远程分支已分叉", stageAndCommit:"暂存并提交", stageCommitPush:"暂存并提交推送",
+  commitAndPush:"提交并推送", commitOnly:"仅提交", pullShort:"拉取",
   timeline:"时间线", switchBranch:"切换本地分支", worktrees:"工作树", currentTree:"当前工作树",
   dirty:"请先处理工作树中的未提交更改", stale:"仓库状态已改变，请重新选择",
   inUse:"该分支已在另一工作树打开", switchFailed:"无法切换分支，请检查仓库状态",
@@ -31,12 +40,12 @@ const zh = {
   moveLeft:"移到左侧", moveRight:"移到右侧", openLeft:"在左侧打开", swap:"交换左右两栏",
   closeRight:"关闭右边的标签", reopen:"重新打开已关闭的标签", skipped:"部分文件未能打开",
   showFile:"打开工作区文件", clearGroup:"关闭组内未固定标签",
-  quick: "快速打开", switcher: "切换已打开与最近记录", openedSection: "已打开", recentSection: "最近打开", clearRecent: "清除最近记录", otherWindow: "其他窗口", noHistory: "暂无已打开或最近记录", search: "在项目中搜索", none: "没有匹配结果", goLine: "跳转到行", wrap: "自动换行",
+  quick: "快速打开", switcher: "切换已打开与最近记录", openedSection: "已打开", recentSection: "最近打开", clearRecent: "清除最近记录", removeRecent: "从最近记录中移除", otherWindow: "其他窗口", noHistory: "暂无已打开或最近记录", search: "在项目中搜索", none: "没有匹配结果", goLine: "跳转到行", wrap: "自动换行",
   openError: "无法使用系统应用打开文件", reveal: "在文件管理器中显示", path: "复制路径", relative: "复制相对路径", external: "系统打开",
   pin: "固定标签", unpin: "取消固定", others: "关闭其他标签", closeAll: "关闭未固定标签", preview: "预览", source: "查看源码",
   commits: "最近提交", branches: "对比分支", parent: "父提交", base: "共同祖先", here: "当前分支", working: "本地变更",
   view: "阅读选项", larger: "放大", smaller: "缩小", reset: "恢复默认大小", json: "折叠视图", capped:"仅显示前 200 条",
-  openFile: "打开文件", imageLarge: "图片超过 16 MiB", added: "新增", removed: "删除", keep: "保留标签", find: "查找",
+  openFile: "打开文件", openInNewTab: "在新标签打开", imageLarge: "图片超过 16 MiB", added: "新增", removed: "删除", keep: "保留标签", find: "查找",
   name: "简策", shortcuts: "快捷键", files: "文件", changes: "变更", open: "打开文件夹", switch: "切换文件夹",
   staged: "已暂存", unstaged: "未暂存", stageAll: "暂存全部", unstageAll: "取消全部暂存", commit: "提交", commitMessage: "提交信息",
   fetch: "获取远程更新", pull: "拉取（仅快进）", push: "推送", refresh: "刷新", clean: "没有变更",
@@ -50,6 +59,12 @@ const zh = {
   unsupported: "无法显示此内容", language: "语言", system: "跟随系统",
 };
 const en: typeof zh = {
+  edit:"Edit", finishEdit:"Finish editing", save:"Save", discard:"Discard changes", discardAll:"Discard all unstaged", unsaved:"Unsaved changes",
+  saveQuestion:"Save changes?", dontSave:"Don’t save", cancel:"Cancel", saveClose:"Save and close",
+  saveAllClose:"Save all and close", discardClose:"Discard changes and close",
+  saveQuit:"Save and continue quitting", discardQuit:"Discard and continue quitting",
+  diskChanged:"File changed on disk", reload:"Reload", overwrite:"Overwrite", readonly:"Cannot save a read-only file",
+  saveFailed:"Could not save file", saveLarge:"File exceeds the 2 MiB save limit", saveBinary:"Cannot save text containing NUL characters",
   done:"Done", drawerSide:"File tree position", drawerLeft:"Left", drawerRight:"Right",
   appearanceDesc:"Application color theme, or follow system appearance",
   languageDesc:"Interface language, applied immediately",
@@ -65,7 +80,10 @@ const en: typeof zh = {
   gitTimeout:"Git timed out. Check repository status.", copyHash:"Copy commit hash", copySubject:"Copy commit subject",
   gitRoot:"Open the repository root to commit or sync", gitConflict:"Resolve conflicts in your editor first",
   completed:"Completed", tracked:"Upstream", gitErrorAction:"Git failed. Check repository status and permissions.",
-  treeView:"View as tree", listView:"View as list",
+  treeView:"View as tree", listView:"View as list", groupedView:"View grouped list",
+  behind:"Remote has new commits. Pull first.", commitSavedPushFailed:"Committed locally, but push failed. Retry push when ready.",
+  gitDiverged:"Local and remote branches have diverged", stageAndCommit:"Stage & commit", stageCommitPush:"Stage, commit & push",
+  commitAndPush:"Commit & push", commitOnly:"Commit only", pullShort:"Pull",
   timeline:"Timeline", switchBranch:"Switch local branch", worktrees:"Worktrees", currentTree:"Current worktree",
   dirty:"Resolve uncommitted changes first", stale:"Repository changed. Choose again.",
   inUse:"Branch already open in another worktree", switchFailed:"Cannot switch branches. Check the repository status.",
@@ -79,12 +97,12 @@ const en: typeof zh = {
   moveLeft:"Move left", moveRight:"Move right", openLeft:"Open on the left", swap:"Swap groups",
   closeRight:"Close tabs to the right", reopen:"Reopen closed tab", skipped:"Some files could not be opened",
   showFile:"Open working file", clearGroup:"Close unpinned in group",
-  quick: "Quick open", switcher: "Switch open & recent", openedSection: "Open", recentSection: "Recent", clearRecent: "Clear recent", otherWindow: "Other window", noHistory: "No open or recent items", search: "Search in project", none: "No matches", goLine: "Go to line", wrap: "Word wrap",
+  quick: "Quick open", switcher: "Switch open & recent", openedSection: "Open", recentSection: "Recent", clearRecent: "Clear recent", removeRecent: "Remove from recent", otherWindow: "Other window", noHistory: "No open or recent items", search: "Search in project", none: "No matches", goLine: "Go to line", wrap: "Word wrap",
   openError: "Could not open this file with a system app", reveal: "Show in file manager", path: "Copy path", relative: "Copy relative path", external: "Open with system app",
   pin: "Pin tab", unpin: "Unpin tab", others: "Close other tabs", closeAll: "Close unpinned tabs", preview: "Preview", source: "View source",
   commits: "Recent commits", branches: "Compare branches", parent: "Parent commit", base: "Merge base", here: "Current branch", working: "Local changes",
   view: "Reading options", larger: "Zoom in", smaller: "Zoom out", reset: "Reset zoom", json: "Tree view", capped: "First 200 matches",
-  openFile: "Open file", imageLarge: "Image exceeds 16 MiB", added: "Added", removed: "Removed", keep: "Keep tab", find: "Find",
+  openFile: "Open file", openInNewTab: "Open in new tab", imageLarge: "Image exceeds 16 MiB", added: "Added", removed: "Removed", keep: "Keep tab", find: "Find",
   name: "Jance", shortcuts: "Keyboard shortcuts", files: "Files", changes: "Changes", open: "Open folder", switch: "Switch folder",
   staged: "Staged", unstaged: "Unstaged", stageAll: "Stage all", unstageAll: "Unstage all", commit: "Commit", commitMessage: "Commit message",
   fetch: "Fetch", pull: "Pull (fast-forward only)", push: "Push", refresh: "Refresh", clean: "No changes",
@@ -104,6 +122,10 @@ export function messages(choice: string) {
 export type Translate = ReturnType<typeof messages>;
 export const Language = createContext(messages("system"));
 export const useMessages = () => useContext(Language);
+export function saveErrorMessage(t: Translate, error: string) {
+  return t(error === "large" ? "saveLarge" : error === "binary" ? "saveBinary" :
+    error === "readonly" ? "readonly" : error === "conflict" ? "diskChanged" : "saveFailed");
+}
 export function errorMessage(t: Translate, error: unknown) {
   return typeof error === "string" && Object.hasOwn(zh, error) ? t(error as keyof typeof zh) : t("unsupported");
 }

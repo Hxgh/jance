@@ -11,6 +11,7 @@ import { T3_PIERRE_ICONS } from "~/pierre-icons";
 import { PIERRE_TREE_UNSAFE_CSS, pierreTreeStyle, titleClippedPierreTreeRow } from "~/pierre-tree-theme";
 import { useRenderedAppearance } from "~/hooks/useTheme";
 import { useShortcuts } from "../core/shortcuts";
+import { Tooltip } from "~/components/ui/tooltip";
 import { ChevronsDownUp, ChevronsUpDown, RefreshCw, Search, X } from "lucide-react";
 
 async function listing(id: number, directory: string) {
@@ -193,17 +194,23 @@ export function FileBrowserPanel({ search, project, changes, selected, t, dispat
     if (!(event.target instanceof HTMLInputElement)) event.preventDefault();
   }} className="file-browser-panel min-h-0 flex-1 flex flex-col">
     <div className="file-browser-toolbar" role="search">
-      <button type="button" className="git-toolbar-button" aria-label={t("refresh")} title={t("refresh")} onClick={updates.refresh}><RefreshCw size={14} /></button>
+      <Tooltip label={t("refresh")}>
+        <button type="button" className="git-toolbar-button" aria-label={t("refresh")} onClick={updates.refresh}><RefreshCw /></button>
+      </Tooltip>
       <input aria-label={t("filter")} placeholder={t("filter")} value={treeSearch.value}
         onFocus={() => { if (!treeSearch.isOpen) treeSearch.open(); }}
         onChange={event => treeSearch.setValue(event.target.value)} />
-      {treeSearch.value && <button type="button" className="git-toolbar-button" aria-label={t("close")} title={t("close")} onClick={() => treeSearch.setValue(null)}><X size={14} /></button>}
-      <button type="button" className="git-toolbar-button" aria-label={t("search")}
-        title={t("search") + " · " + shortcut("search")} onClick={search}><Search /></button>
-      <button type="button" className="git-toolbar-button" aria-label={expandTitle} title={expandTitle}
-        onClick={() => void toggleFolders()}>
-        {expanded ? <ChevronsDownUp /> : <ChevronsUpDown />}
-      </button>
+      {treeSearch.value && <Tooltip label={t("close")}>
+        <button type="button" className="git-toolbar-button" aria-label={t("close")} onClick={() => treeSearch.setValue(null)}><X /></button>
+      </Tooltip>}
+      <Tooltip label={t("search") + " · " + shortcut("search")}>
+        <button type="button" className="git-toolbar-button" aria-label={t("search")} onClick={search}><Search /></button>
+      </Tooltip>
+      <Tooltip label={expandTitle}>
+        <button type="button" className="git-toolbar-button" aria-label={expandTitle} onClick={() => void toggleFolders()}>
+          {expanded ? <ChevronsDownUp /> : <ChevronsUpDown />}
+        </button>
+      </Tooltip>
       <span className="sr-only" aria-live="polite">{treeSearch.matchingPaths.length}</span>
     </div>
     {(error || empty) ? <div className="message">{error ? errorMessage(t, error) : t("empty")}</div> : null}
@@ -234,21 +241,30 @@ export function FileBrowserPanel({ search, project, changes, selected, t, dispat
       }}
       style={{ ...pierreTreeStyle(resolvedTheme), display: error || empty ? "none" : "block" }}
       onPointerOver={titleClippedPierreTreeRow}
-      renderContextMenu={(item, context) => item.kind === "file" &&
-        <div className="context-menu" style={{
-          top: Math.min(context.anchorRect.bottom, window.innerHeight - 210),
+      renderContextMenu={(item, context) => {
+        const isDir = item.kind === "directory";
+        const target = isDir ? item.path.replace(/\/+$/, "") : item.path;
+        if (!target) return null;
+        return <div className="context-menu" style={{
+          top: Math.min(context.anchorRect.bottom, window.innerHeight - (isDir ? 136 : 230)),
           left: Math.min(context.anchorRect.left, window.innerWidth - 210),
         }}>
-          <button onClick={() => { context.close(); onOpenFile(item.path, "kept"); }}>{t("keep")}</button>
-          {otherGroup !== undefined && <button onClick={() => { context.close(); dispatch({ type: "open", path: item.path, destination:{ group:otherGroup } }); }}>
-            {t(otherGroup ? "openRight" : "openLeft")}
-          </button>}
-          {project.vscode && hasSource(item.path) && <button onClick={() => { context.close(); void fileAction(project, item.path, "vscode"); }}>{t("vscode")}</button>}
-          {(["relative", "path", "reveal", "open"] as const).map(key => (key !== "open" || canOpen(project, item.path)) &&
-            <button key={key} onClick={() => { context.close(); void fileAction(project, item.path, key); }}>
-              {t(key === "open" ? "external" : key)}
-            </button>)}
-        </div>}
+          {!isDir && <>
+            <button onClick={() => { context.close(); onOpenFile(target, "kept"); }}>{t("openInNewTab")}</button>
+            {otherGroup !== undefined && <button onClick={() => { context.close(); dispatch({ type: "open", path: target, destination:{ group:otherGroup } }); }}>
+              {t(otherGroup ? "openRight" : "openLeft")}
+            </button>}
+            <hr />
+          </>}
+          <button onClick={() => { context.close(); void fileAction(project, target, "relative"); }}>{t("relative")}</button>
+          <button onClick={() => { context.close(); void fileAction(project, target, "path"); }}>{t("path")}</button>
+          <button onClick={() => { context.close(); void fileAction(project, target, "reveal"); }}>{t("reveal")}</button>
+          {project.vscode && (isDir || hasSource(target)) &&
+            <button onClick={() => { context.close(); void fileAction(project, target, "vscode"); }}>{t("vscode")}</button>}
+          {!isDir && canOpen(project, target) &&
+            <button onClick={() => { context.close(); void fileAction(project, target, "open"); }}>{t("external")}</button>}
+        </div>;
+      }}
     />
   </div>;
 }

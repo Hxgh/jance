@@ -2,6 +2,7 @@ pub mod document;
 pub mod image;
 pub mod media;
 pub mod preview;
+pub mod write;
 
 use crate::workspace::resolve;
 use std::{fs, path::Path};

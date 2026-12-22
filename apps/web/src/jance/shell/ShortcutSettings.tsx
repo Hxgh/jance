@@ -33,12 +33,13 @@ export function ShortcutSettings() {
     split:zh ? "切换左右分屏" : "Toggle split view", leftGroup:t("leftGroup"), rightGroup:t("rightGroup"),
     git:zh ? "切换差异标签" : "Toggle Diff tab",
     commit:zh ? "提交（仅在提交信息框内）" : "Commit (in commit message field)",
+    edit:t("edit"), save:t("save"),
     find:t("find"), goLine:t("goLine"), wrap:t("wrap"), larger:t("larger"), smaller:t("smaller"), reset:t("reset"),
   };
   const groups: [string, Shortcut[]][] = [
     [zh ? "文件与窗口" : "Files and windows", ["openFile","openFolder","newWindow","closeWindow","switcher","quick","search","refresh"]],
     [zh ? "标签与布局" : "Tabs and layout", ["newTab","close","reopen","prevTab","nextTab","sidebar","split","leftGroup","rightGroup"]],
-    [zh ? "阅读" : "Reading", ["find","goLine","wrap","larger","smaller","reset"]],
+    [zh ? "阅读与编辑" : "Reading and editing", ["edit","save","find","goLine","wrap","larger","smaller","reset"]],
     ["Git", ["git","commit"]],
   ];
   const bindings = useBindings();

@@ -5,20 +5,22 @@ import { Button } from "~/components/ui/button";
 import { Menu, MenuItem, MenuPopup, MenuTrigger } from "~/components/ui/menu";
 import { Tooltip } from "~/components/ui/tooltip";
 import { FileExplorerPane } from "../explorer/FileExplorerPane";
-import FilePreviewPanel from "../viewers/FilePreviewPanel";
 import { useWindowTheme } from "~/hooks/useTheme";
-import { activateProject, chooseProject, closeProject, gitChanges, historyActivate, historyList, newWindow, updateDock, type Change, type HistoryEntry, type Project } from "../core/bridge";
-import { activeTab, isExternal, other, reduce, stripTabs, type Destination, type Group, type Tab } from "../core/tabs";
+import { absolutePath, activateProject, chooseProject, closeProject, gitChanges, historyActivate, historyList, newWindow, updateDock, windowEdited, type Change, type HistoryEntry, type Project } from "../core/bridge";
+import { activeTab, isExternal, other, reduce, stripTabs, type Action, type Destination, type Group, type Tab } from "../core/tabs";
 import { dropDestination, useDrops } from "../core/drop";
 import { remember, restore, type Snapshot } from "../core/session";
-import { windowDocuments, withWindowDocuments } from "../core/workspace";
+import { reduceWorkspace, windowDocuments, withWindowDocuments, type Collection } from "../core/workspace";
 import { useDrawerSide, type DrawerSide } from "../core/layout";
 import { setupWindowChrome } from "../kit/panel";
 import { TabStrip } from "./TabStrip";
-import { CommitDialog, useGitActions } from "../git/CommitMenu";
+import { UnsavedDialog, type CloseRequest, type GuardClose } from "./UnsavedDialog";
+import { getDirtyKeys, hasOtherOpenTab, planProjectClose, useDirtyKeys } from "../core/drafts";
+import { useGitActions } from "../git/GitCommitDock";
 import { matchShortcut, useShortcuts } from "../core/shortcuts";
 import { errorMessage, Language, messages, useMessages } from "../core/i18n";
 
+const FilePreviewPanel = lazy(() => import("../viewers/FilePreviewPanel"));
 const FileBrowserPanel = lazy(() => import("../explorer/FileBrowserPanel").then(m => ({ default: m.FileBrowserPanel })));
 const DiffWorkspace = lazy(() => import("../git/DiffWorkspace").then(m => ({ default: m.DiffWorkspace })));
 const SettingsDialog = lazy(() => import("./SettingsDialog").then(m => ({ default: m.SettingsDialog })));
@@ -34,15 +36,8 @@ function BrandMark() {
 
 const mac = /Mac/.test(navigator.platform);
 
-type OpenMode = "startup" | "incoming" | "separate";
+type OpenMode = "startup" | "incoming" | "separate" | "current";
 type Opened = { project: Project; paths: string[]; destination?: Destination; focusPath?:string };
-export type Collection = {
-  items: Project[];
-  active?: Project;
-  select: (project: Project, path?: string | null) => void;
-  close: (project: Project) => void;
-  add: () => void;
-};
 const views = new WeakMap<Project, Snapshot>();
 
 export function App() {
@@ -55,24 +50,39 @@ export function App() {
   const selected = useRef<Project | undefined>(undefined);
   const [error, setError] = useState<unknown>();
   const queue = useRef(Promise.resolve());
+  const [request, setRequest] = useState<CloseRequest>();
+  const edited = useDirtyKeys().size > 0;
+  useLayoutEffect(() => {
+    if (mac) void windowEdited(edited).catch(setError);
+  }, [edited]);
+  const guard = useCallback<GuardClose>(next => {
+    if (!next.keys.length) next.proceed();
+    else setRequest(current => current ?? next);
+  }, []);
   const select = useCallback((project: Project, path?: string | null) => {
     selected.current = project;
     setOpened({ project, paths:[], focusPath:path ?? undefined });
     void activateProject(project.id).catch(setError);
   }, []);
   const close = useCallback((project: Project) => {
-    const index = projects.current.indexOf(project);
-    if (index < 0 || projects.current.length === 1) return;
-    const rest = projects.current.filter(item => item !== project);
-    projects.current = rest;
-    void closeProject(project.id).catch(setError);
-    if (selected.current === project) select(rest.find(item => !item.file) ?? rest[0]);
-    else setOpened({ project:selected.current!, paths:[] });
-  }, [select]);
+    const remaining = () => projects.current.filter(item => item !== project);
+    if (!projects.current.includes(project) || projects.current.length === 1) return;
+    const plan = planProjectClose(remaining(), item => views.get(item)?.session.tabs ?? [], documents.current);
+    guard({
+      scope:"project", keys:plan.keys, proceed:() => {
+        const rest = remaining();
+        plan.transfer();
+        projects.current = rest;
+        void closeProject(project.id).catch(setError);
+        if (selected.current === project) select(rest.find(item => !item.file) ?? rest[0]);
+        else setOpened({ project:selected.current!, paths:[] });
+      },
+    });
+  }, [select, guard]);
   const open = useCallback(function enqueue(file = false, mode?: OpenMode) {
     queue.current = queue.current.then(async () => {
       const previous = selected.current;
-      const source = mode === "startup" || mode === "incoming" ? mode : undefined;
+      const source = mode === "separate" ? undefined : mode;
       const next = await chooseProject(previous, file, source, mode === "separate");
       if (!next) return;
       const { project, paths } = next;
@@ -101,6 +111,13 @@ export function App() {
     void unlisten.then(() => { ready = true; open(false, "startup"); });
     const listeners = [
       unlisten,
+      win.onCloseRequested(event => {
+        const keys = getDirtyKeys();
+        if (!keys.length) return;
+        event.preventDefault();
+        // A fresh close request runs desktop::save_window and now finds no pending edits.
+        guard({ scope:"window", keys, proceed:() => void win.close().catch(setError) });
+      }),
       win.listen("external-change", () => selected.current?.updates.refresh()),
       win.listen<{mode:string}>("dock-open", ({ payload }) => open(payload.mode === "file")),
       win.listen<{id:number; path:string | null}>("dock-select", ({ payload }) => {
@@ -108,10 +125,15 @@ export function App() {
         if (project) select(project, payload.path);
       }),
     ];
+    if (mac) listeners.push(win.listen("quit-request", () => {
+      guard({ scope:"quit", keys:getDirtyKeys(), proceed:() => {
+        if (!getDirtyKeys().length) void windowEdited(false, true).catch(setError);
+      } });
+    }));
     const show = (event: Event) => setError((event as CustomEvent).detail);
     window.addEventListener("file-error", show);
     return () => { for (const listener of listeners) void listener.then(stop => stop()); window.removeEventListener("file-error", show); };
-  }, [open, select]);
+  }, [open, select, guard]);
   useEffect(() => {
     if (!error) return;
     const timer = setTimeout(() => setError(undefined), 3600);
@@ -129,7 +151,7 @@ export function App() {
   }, [t]);
 
   const collection = useMemo<Collection>(() => ({
-    items: projects.current, active: opened?.project, select, close, add: () => open(),
+    items: projects.current, active: opened?.project, select, close, add: () => open(false, "current"),
   }), [opened, select, close, open]);
   const changeLocale = useCallback((value: string) => {
     localStorage.setItem("language", value);
@@ -138,11 +160,13 @@ export function App() {
 
   return <Language.Provider value={t}>
     <Workbench key={opened?.project.id} documents={documents} project={opened?.project} incoming={opened} open={open} error={error}
-      collection={collection} locale={locale} changeLocale={changeLocale} />
+      collection={collection} locale={locale} changeLocale={changeLocale} guard={guard} />
+    {request && <UnsavedDialog request={request} cancel={() => setRequest(undefined)} />}
   </Language.Provider>;
 }
 
-function Workbench({ documents, project, incoming, open, error, locale, changeLocale, collection }: {
+function Workbench({ documents, project, incoming, open, error, locale, changeLocale, collection, guard }: {
+  guard: GuardClose;
   documents:React.RefObject<Tab[]>; project?: Project; incoming?: { paths:string[]; destination?:Destination; focusPath?:string };
   open: (file?: boolean, mode?: OpenMode) => void; error: unknown; collection: Collection;
   locale: string; changeLocale: (value: string) => void;
@@ -153,9 +177,35 @@ function Workbench({ documents, project, incoming, open, error, locale, changeLo
   const drawerSide = useDrawerSide();
   const [saved] = useState(() => {
     const view = project && views.get(project) || restore(project);
-    return project && !project.file ? { ...view, session:withWindowDocuments(view.session, documents.current) } : view;
+    return project && !project.file ? { ...view, session:withWindowDocuments(view.session, documents.current, project) } : view;
   });
-  const [state, dispatch] = useReducer(reduce, saved.session);
+  const [state, dispatch] = useReducer((session: typeof saved.session, action: Action) =>
+    reduceWorkspace(session, action, project), saved.session);
+  const tabAction = useCallback((action: Action) => {
+    if (!project || !["close", "others", "closeRight", "closeAll"].includes(action.type)) {
+      dispatch(action);
+      return;
+    }
+    const dirty = new Set(getDirtyKeys());
+    if (!dirty.size) return dispatch(action);
+    const remaining = reduce(state, action).tabs;
+    const remainingIds = new Set(remaining.map(tab => tab.id));
+    // Absolute document tabs follow the active workspace. Only relative
+    // folder tabs in inactive workspaces are independently still open.
+    for (const other of collection.items) {
+      if (other === project || other.file) continue;
+      for (const tab of views.get(other)?.session.tabs ?? []) {
+        if (tab.kind === "file" && !isExternal(tab.page.path)) dirty.delete(absolutePath(other, tab.page.path));
+      }
+    }
+    const keys = new Set<string>();
+    for (const tab of state.tabs) {
+      if (tab.kind !== "file" || remainingIds.has(tab.id)) continue;
+      const key = absolutePath(project, tab.page.path);
+      if (dirty.has(key) && !hasOtherOpenTab(remaining, tab, project)) keys.add(key);
+    }
+    guard({ scope:"tabs", keys:[...keys], proceed:() => dispatch(action) });
+  }, [project, guard, state, collection.items]);
   const tab = activeTab(state);
   const dual = state.tabs.some(item => item.group === 1);
   const [sidebar, setSidebar] = useState(saved.sidebar);
@@ -198,7 +248,11 @@ function Workbench({ documents, project, incoming, open, error, locale, changeLo
       setFinder(undefined);
       setSwitcherOpen(false);
       setSettingsOpen(false);
-      const target = view.current.session.tabs.find(item => item.kind === "file" && item.page.path === incoming.focusPath);
+      const session = view.current.session;
+      const path = incoming.focusPath;
+      const tabs = session.tabs.filter(item => item.kind === "file" && (item.page.path === path ||
+        project && absolutePath(project, item.page.path) === absolutePath(project, path)));
+      const target = activeTab({ ...session, tabs });
       if (target) {
         dispatch({ type:"keep", id:target.id });
         dispatch({ type:"focus", id:target.id });
@@ -220,17 +274,20 @@ function Workbench({ documents, project, incoming, open, error, locale, changeLo
       documents.current = windowDocuments(project, state);
     }
   }, [state, sidebar, project]);
+  const lastDock = useRef<string | null>(null);
   useEffect(() => {
     if (!project) return;
     const active = tab?.kind === "file" ? tab.page.path : null;
     const paths = new Set(active ? [active] : []);
     for (const item of state.tabs) if (item.kind === "file") paths.add(item.page.path);
-    let live = true;
-    void updateDock(project.id, [...paths], active, t("name") === "简策")
-      .then(() => historyList())
-      .then(snap => { if (live) setRecentMenu(snap.recent.slice(0, 5)); })
-      .catch(() => {});
-    return () => { live = false; };
+    const zh = t("name") === "简策";
+    const files = [...paths];
+    const key = JSON.stringify([project.id, active, files, zh]);
+    if (lastDock.current === key) return;
+    lastDock.current = key;
+    void updateDock(project.id, files, active, zh).catch(() => {
+      if (lastDock.current === key) lastDock.current = null;
+    });
   }, [project, state.tabs, tab, t]);
   useEffect(() => {
     const label = tab?.kind === "review" ? t("review") : tab?.page.path.split(/[\\/]/).pop() || project?.name;
@@ -246,9 +303,14 @@ function Workbench({ documents, project, incoming, open, error, locale, changeLo
     if (!project) return;
     let timer: number;
     const save = () => remember(project.root, view.current);
-    const soon = () => { clearTimeout(timer); timer = window.setTimeout(save, 200); };
+    const soon = (event: Event) => {
+      if (!(event.target instanceof Element) || !event.target.closest(
+        ".reader, .multi-file-diff, .file-preview-virtualizer, .diff-render-surface, .scroll-view")) return;
+      clearTimeout(timer);
+      timer = window.setTimeout(save, 500);
+    };
     window.addEventListener("pagehide", save);
-    document.addEventListener("scroll", soon, true);
+    document.addEventListener("scroll", soon, { capture: true, passive: true });
     return () => {
       clearTimeout(timer);
       save();
@@ -299,7 +361,7 @@ function Workbench({ documents, project, incoming, open, error, locale, changeLo
   }, [project]);
   useEffect(() => {
     function keydown(e: KeyboardEvent) {
-      if (finder || switcherOpen || settingsOpen || actions.open) return;
+      if (finder || switcherOpen || settingsOpen) return;
       const action = matchShortcut(e, "app");
       switch (action) {
         case "nextTab": case "prevTab": {
@@ -325,7 +387,7 @@ function Workbench({ documents, project, incoming, open, error, locale, changeLo
         case "openFolder": open(); break;
         case "close":
           if (tab?.kind === "review") exitReview(tab.group);
-          else if (tab) dispatch({ type:"close", id:tab.id });
+          else if (tab) tabAction({ type:"close", id:tab.id });
           else void getCurrentWindow().close();
           break;
         case "sidebar": if (!folder) return; setSidebar(old => !old); break;
@@ -343,7 +405,7 @@ function Workbench({ documents, project, incoming, open, error, locale, changeLo
     }
     window.addEventListener("keydown", keydown);
     return () => window.removeEventListener("keydown", keydown);
-  }, [open, project, state, tab, reload, finder, switcherOpen, folder, repository, settingsOpen, actions.open, exitReview]);
+  }, [open, project, state, tab, tabAction, reload, finder, switcherOpen, folder, repository, settingsOpen, exitReview]);
 
   const brand = <div className="app-brand" data-tauri-drag-region>
     <BrandMark /><span>{t("name")}</span>
@@ -352,9 +414,11 @@ function Workbench({ documents, project, incoming, open, error, locale, changeLo
   const workspaceSwitcher = folders.length > 0 && <Menu onOpenChange={openedMenu => {
     if (openedMenu) void historyList().then(snap => setRecentMenu(snap.recent.slice(0, 5)), () => setRecentMenu([]));
   }}>
-    <MenuTrigger className="workspace-pill" aria-label={t("switch")} title={collection.active?.root} render={<Button size="sm" variant="ghost-muted" />}>
-      <Folder /><span>{collection.active?.name}</span><ChevronDown />
-    </MenuTrigger>
+    <Tooltip label={collection.active?.root ?? t("switch")}>
+      <MenuTrigger className="workspace-pill" aria-label={t("switch")} render={<Button size="sm" variant="ghost-muted" />}>
+        <Folder /><span>{collection.active?.name}</span><ChevronDown />
+      </MenuTrigger>
+    </Tooltip>
     <MenuPopup align="start" className="crumb-menu workspace-menu">
       <div className="git-menu-title">{t("openedSection")}</div>
       {folders.map(item => <MenuItem key={item.id} title={item.root} onClick={() => collection.select(item)}>
@@ -372,7 +436,7 @@ function Workbench({ documents, project, incoming, open, error, locale, changeLo
       <div className="git-menu-separator" />
       <MenuItem onClick={() => setSwitcherOpen(true)}><History /><span>{t("switcher")}</span><kbd className="ml-auto">{shortcut("switcher")}</kbd></MenuItem>
       <MenuItem onClick={collection.add}><Plus /><span>{t("addProject")}</span></MenuItem>
-      {collection.active && <MenuItem onClick={() => collection.close(collection.active!)} disabled={folders.length < 2}><X /><span>{t("closeProject")}</span></MenuItem>}
+      {collection.active && folders.length > 1 && <MenuItem onClick={() => collection.close(collection.active!)}><X /><span>{t("closeProject")}</span></MenuItem>}
     </MenuPopup>
   </Menu>;
   const DrawerIcon = drawerSide === "left" ? PanelLeft : PanelRight;
@@ -425,17 +489,17 @@ function Workbench({ documents, project, incoming, open, error, locale, changeLo
       <header ref={group === 0 ? titlebar : undefined} className={"titlebar kit-bar" + (group === 0 ? " traffic" : "")} data-tauri-drag-region>
         {group === 0 && <>{brand}{workspaceSwitcher}</>}
         <TabStrip group={group} current={visible} project={project} tabs={stripTabs(state, group, folder && repository)}
-          dirty={changes.length > 0} dual={dual} canRestore={!!state.closed.length} dispatch={dispatch} onExitReview={exitReview} />
+          dirty={changes.length > 0} dual={dual} canRestore={!!state.closed.length} dispatch={tabAction} onExitReview={exitReview} />
         <Menu>
-          <MenuTrigger title={t("addTab")} aria-label={t("addTab")} render={<Button className="add-tab shrink-0" size="icon-xs" variant="ghost-muted" />}><Plus className="size-3.5" /></MenuTrigger>
+          <Tooltip label={t("addTab")}>
+            <MenuTrigger aria-label={t("addTab")} render={<Button className="add-tab shrink-0" size="icon-xs" variant="ghost-muted" />}><Plus className="size-3.5" /></MenuTrigger>
+          </Tooltip>
           <MenuPopup align="start" sideOffset={6} className="crumb-menu" finalFocus={false}>
             {project && <MenuItem onClick={() => setFinder("files")}><Search /><span>{t("quick")}</span><kbd className="ml-auto">{shortcut("quick")}</kbd></MenuItem>}
-            <MenuItem onClick={() => setSwitcherOpen(true)}><History /><span>{t("switcher")}</span><kbd className="ml-auto">{shortcut("switcher")}</kbd></MenuItem>
             <MenuItem onClick={() => open(true)}><FilePlus2 /><span>{t("openFile")}</span><kbd className="ml-auto">{shortcut("openFile")}</kbd></MenuItem>
             <MenuItem onClick={() => open()}><FolderOpen /><span>{t("open")}</span><kbd className="ml-auto">{shortcut("openFolder")}</kbd></MenuItem>
             <div className="mx-2 my-1 border-t" />
-            <MenuItem onClick={() => open(true, "separate")}><AppWindow /><span>{t("fileWindow")}</span></MenuItem>
-            <MenuItem onClick={() => open(false, "separate")}><AppWindow /><span>{t("folderWindow")}</span></MenuItem>
+            <MenuItem onClick={() => void newWindow()}><AppWindow /><span>{t("newWindow")}</span><kbd className="ml-auto">{shortcut("newWindow")}</kbd></MenuItem>
           </MenuPopup>
         </Menu>
         {rightmost && layoutTools}
@@ -443,10 +507,13 @@ function Workbench({ documents, project, incoming, open, error, locale, changeLo
       {visible && project ? visible.kind === "review" ? repository &&
         <Suspense fallback={<div className="message">{t("loading")}</div>}>
           <DiffWorkspace project={project} collection={collection} current={current} tab={visible} changes={changes}
-            gitError={gitError} actions={actions} tree={tree} dispatch={dispatch} onExitReview={() => exitReview(group)} />
+            gitError={gitError} actions={actions} tree={tree} sidebar={sidebar} dispatch={dispatch}
+            onOpenCommit={() => { setSidebar(true); actions.requestFocusCommit(); }} onExitReview={() => exitReview(group)} />
         </Suspense>
-        : <FilePreviewPanel key={visible.id} project={project} page={visible.page} current={current} navigate={navigate}
-            scope={visible.kind === "diff" ? visible.scope : undefined} staged={visible.kind === "diff" ? visible.staged : undefined} />
+        : <Suspense fallback={<><div className="file-subheader" aria-hidden="true" /><div className="message">{t("loading")}</div></>}>
+            <FilePreviewPanel key={visible.id} project={project} page={visible.page} current={current} navigate={navigate}
+              scope={visible.kind === "diff" ? visible.scope : undefined} staged={visible.kind === "diff" ? visible.staged : undefined} />
+          </Suspense>
         : <div className="empty">
             {!project && <><BrandMark /><h1>{t("name")}</h1></>}
             {folder ? <button className="open-folder" onClick={() => setFinder("files")}><Search />{t("quick")}<kbd>{shortcut("quick")}</kbd></button>
@@ -458,7 +525,6 @@ function Workbench({ documents, project, incoming, open, error, locale, changeLo
 
   return <div className={"workbench" + (mac ? " is-mac" : "")}>
     {settingsOpen && <Suspense fallback={null}><SettingsDialog locale={locale} theme={theme} changeLocale={changeLocale} close={() => setSettingsOpen(false)} /></Suspense>}
-    {actions.open && <CommitDialog actions={actions} />}
     {switcherOpen && <Suspense fallback={null}><Switcher close={() => setSwitcherOpen(false)} /></Suspense>}
     {project && finder && <Suspense fallback={null}><Finder id={project.id} group={tab?.group ?? 0} tabs={project.file ? state.tabs : undefined} content={finder === "content"} dispatch={dispatch} close={() => setFinder(undefined)} /></Suspense>}
     {error != null && <div className="notice file-error">{errorMessage(t, error)}</div>}

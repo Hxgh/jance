@@ -2,11 +2,12 @@ import { useLayoutEffect, useRef, type Dispatch, type ReactNode } from "react";
 import { ContextMenu } from "@base-ui/react/context-menu";
 import { FileCode2, FileDiff, FileText, FileSpreadsheet, Presentation, Film, Music, Image, Workflow, Pin, X } from "lucide-react";
 import { Tooltip } from "~/components/ui/tooltip";
-import { hasSource, previewKind } from "../viewers/filePreviewMode";
-import { absolutePath, canOpen, fileAction, newWindow, type Project } from "../core/bridge";
+import { previewKind } from "../viewers/filePreviewMode";
+import { absolutePath, fileAction, newWindow, type Project } from "../core/bridge";
 import { basename, isExternal, other, type Action, type Group, type Tab } from "../core/tabs";
 import { useMessages, type Translate } from "../core/i18n";
 import { useShortcuts } from "../core/shortcuts";
+import { useDirtyKeys } from "../core/drafts";
 
 type Props = { group:Group; current?: Tab; tabs: Tab[]; project?: Project; dual:boolean; dirty:boolean; canRestore:boolean; dispatch:Dispatch<Action>; onExitReview?: (group: Group) => void };
 
@@ -32,16 +33,12 @@ function TabActions({ tab, tabs, project, dual, canRestore, dispatch, binding }:
         {command(group ? "splitLeft" : "splitRight", () => dispatch({ type:"split", id }))}
         {(dual || tabs.length > 1) && command(group ? "moveLeft" : "moveRight", () =>
           dispatch({ type:"move", id, destination:{ group:other(group) } }))}
-        {dual && command("swap", () => dispatch({ type:"swap" }))}
-        {dual && command("merge", () => dispatch({ type:"merge" }))}
         <hr />
         {tab.kind === "diff" && command("showFile", () => dispatch({ type:"open", path, destination:{ group } }))}
-        {command("path", () => void fileAction(project, path, "path"))}
         {!!path && !isExternal(path) && !project.file && command("relative", () => void fileAction(project, path, "relative"))}
-        {tab.kind !== "diff" && command("inWindow", () => void newWindow(project.id, path || undefined))}
-        {project.vscode && hasSource(path) && command("vscode", () => void fileAction(project, path, "vscode"))}
+        {command("path", () => void fileAction(project, path, "path"))}
         {command("reveal", () => void fileAction(project, path, "reveal"))}
-        {canOpen(project, path) && command("external", () => void fileAction(project, path, "open"))}
+        {tab.kind !== "diff" && command("inWindow", () => void newWindow(project.id, path || undefined))}
       </ContextMenu.Popup>
     </ContextMenu.Positioner>
   </ContextMenu.Portal>;
@@ -51,6 +48,15 @@ export function TabStrip(props: Props) {
   const { group, tabs, current, project, dispatch } = props;
   const t = useMessages();
   const binding = useShortcuts();
+  const dirtyKeys = useDirtyKeys();
+  useLayoutEffect(() => {
+    if (!project) return;
+    for (const tab of tabs) {
+      if (tab.preview && tab.kind === "file" && dirtyKeys.has(absolutePath(project, tab.page.path))) {
+        dispatch({ type:"keep", id:tab.id });
+      }
+    }
+  }, [tabs, dirtyKeys, project, dispatch]);
   const strip = useRef<HTMLDivElement>(null);
   const focusTab = (tab:Tab) => dispatch(tab.kind === "review" ? { type:"review", group } : { type:"focus", id:tab.id });
   useLayoutEffect(() => {
@@ -85,6 +91,7 @@ export function TabStrip(props: Props) {
         </button>
       </Tooltip>;
       const full = absolutePath(project, path);
+      const unsaved = tab.kind === "file" && dirtyKeys.has(full);
       const type = previewKind(path);
       const Icon = type === "xlsx" || type === "csv" || type === "tsv" ? FileSpreadsheet
         : type === "video" ? Film : type === "audio" ? Music : type === "mermaid" ? Workflow
@@ -99,7 +106,7 @@ export function TabStrip(props: Props) {
       const close = () => dispatch({ type:"close", id });
       return <ContextMenu.Root key={id}>
         <Tooltip label={full}>
-          <ContextMenu.Trigger data-allow-contextmenu role="tab" aria-label={label} aria-description={full}
+          <ContextMenu.Trigger data-allow-contextmenu role="tab" aria-label={label} aria-description={unsaved ? full + " · " + t("unsaved") : full}
             aria-selected={tab === current} tabIndex={tab === current ? 0 : -1} data-tab-id={id}
             className={"tab" + (tab === current ? " active" : "") + (tab.pinned ? " pinned" : "")}
             onClick={focus} onDoubleClick={() => dispatch({ type:"keep", id })}
@@ -114,7 +121,7 @@ export function TabStrip(props: Props) {
             }}>
             {tab.pinned ? <Pin /> : tab.kind === "diff" ? <FileDiff /> : <Icon />}
             <span className="tab-label" style={{ fontStyle:tab.preview ? "italic" : undefined }}>{label}</span>
-            <button className="tab-close" aria-label={t("close")} tabIndex={-1}
+            <button className="tab-close" data-unsaved={unsaved || undefined} aria-label={t("close")} tabIndex={-1}
               onClick={e => { e.stopPropagation(); close(); }}><X /></button>
           </ContextMenu.Trigger>
         </Tooltip>

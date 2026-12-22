@@ -12,16 +12,11 @@ pub struct Request {
     pub position: Option<[f64; 2]>,
 }
 
-pub fn receive(
-    app: &tauri::AppHandle,
-    label: &str,
+pub fn enqueue(
+    state: &crate::windows::WindowState,
     paths: Vec<PathBuf>,
     position: Option<[f64; 2]>,
 ) {
-    if paths.is_empty() {
-        return;
-    }
-    let state = app.state::<crate::windows::Windows>().get(label);
     let mut queue = state.incoming.lock().unwrap();
     let mut files = Vec::new();
     for path in paths {
@@ -40,7 +35,19 @@ pub fn receive(
             position,
         });
     }
-    drop(queue);
+}
+
+pub fn receive(
+    app: &tauri::AppHandle,
+    label: &str,
+    paths: Vec<PathBuf>,
+    position: Option<[f64; 2]>,
+) {
+    if paths.is_empty() {
+        return;
+    }
+    let state = app.state::<crate::windows::Windows>().get(label);
+    enqueue(&state, paths, position);
     let _ = app.emit_to(label, "open-source", ());
 }
 
@@ -87,8 +94,12 @@ pub fn incoming(window: &WebviewWindow, startup: bool) -> Option<Request> {
     })
 }
 
+pub fn is_primary(app: &tauri::AppHandle, label: &str) -> bool {
+    label == "main" || cfg!(target_os = "macos") && app.webview_windows().len() == 1
+}
+
 pub fn remember(window: &WebviewWindow, root: &std::path::Path) {
-    if window.label() != "main" {
+    if !is_primary(window.app_handle(), window.label()) {
         return;
     }
     if let (Some(path), Ok(data)) = (
@@ -346,7 +357,14 @@ pub fn restore_window(window: &WebviewWindow) -> Option<()> {
 }
 
 pub fn save_window(window: &impl Manager<tauri::Wry>) -> Option<()> {
-    let win = window.get_webview_window("main")?;
+    let win = window.get_webview_window("main").or_else(|| {
+        let windows = window.webview_windows();
+        if windows.len() == 1 {
+            windows.into_values().next()
+        } else {
+            None
+        }
+    })?;
     if win.is_minimized().ok()? || win.is_fullscreen().ok()? {
         return None;
     }
@@ -370,6 +388,28 @@ pub fn save_window(window: &impl Manager<tauri::Wry>) -> Option<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn reopening_without_windows_queues_each_folder_and_groups_selected_files() {
+        let temp = tempfile::tempdir().unwrap();
+        let root = temp.path();
+        let folder = root.join("folder");
+        let first = root.join("一.txt");
+        let second = root.join("二.txt");
+        fs::create_dir(&folder).unwrap();
+        fs::write(&first, "").unwrap();
+        fs::write(&second, "").unwrap();
+        let state = crate::windows::WindowState::default();
+        enqueue(
+            &state,
+            vec![first.clone(), folder.clone(), second.clone()],
+            None,
+        );
+        let mut queue = state.incoming.lock().unwrap();
+        assert_eq!(queue.pop_front().unwrap().paths, [folder]);
+        assert_eq!(queue.pop_front().unwrap().paths, [first, second]);
+        assert!(queue.is_empty());
+    }
 
     #[test]
     fn desktop_targets_stay_inside_the_selected_scope() {

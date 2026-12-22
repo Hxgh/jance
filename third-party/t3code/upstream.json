@@ -16,6 +16,7 @@
     "apps/web/src/components/files/sourceSelection.ts",
     "apps/web/src/components/diffs/StyledDiffCodeView.tsx",
     "apps/web/src/components/files/ReadOnlySourcePreview.tsx",
+    "apps/web/src/components/files/useEditableAfterHighlight.ts",
     "apps/web/src/components/files/fileSurfaceChrome.tsx",
     "apps/web/src/lib/diffRendering.ts",
     "apps/web/src/lib/syntaxHighlighting.ts",

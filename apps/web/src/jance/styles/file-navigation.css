@@ -19,18 +19,24 @@
 :is(.subheader-actions, .diff-style) > button {
   display: inline-grid; place-items: center; flex: none; width: 26px; height: 26px;
   color: var(--muted-foreground); border-radius: var(--control-radius);
+  transition: background-color var(--kit-dur) var(--kit-ease), color var(--kit-dur) var(--kit-ease), transform var(--kit-dur) var(--kit-ease);
 }
-:is(.subheader-actions, .diff-style) > button svg { width: 15px; height: 15px; }
+:is(.subheader-actions, .diff-style) > button svg { width: 14px; height: 14px; }
 :is(.subheader-actions, .diff-style) > button:is(:hover, [data-popup-open]) {
   color: var(--foreground); background: var(--hover);
+}
+:is(.subheader-actions, .diff-style) > button:active:not(:disabled):not([aria-haspopup]) {
+  transform: scale(0.97);
 }
 :is(.subheader-actions, .diff-style) > button[aria-pressed=true] {
   color: var(--foreground); background: var(--selection);
 }
+.subheader-divider { flex: none; width: 1px; height: 16px; margin-inline: 4px; background: var(--border); }
 @container pane (max-width: 300px) {
   .file-subheader { gap: 2px; padding-inline: 3px; }
   .subheader-actions { gap: 0; }
   .subheader-actions > button { width: 22px; }
+  .subheader-divider { margin-inline: 2px; }
 }
 
 [data-file-breadcrumbs] {
@@ -114,11 +120,10 @@
   align-items: center;
   flex: none;
   height: 26px;
-  margin-left: auto;
   overflow: hidden;
-  border: 1px solid var(--input);
+  border: 1px solid var(--border);
   border-radius: var(--control-radius);
-  background: var(--popover);
+  background: transparent;
 }
 
 .open-in > button {
@@ -126,11 +131,11 @@
   align-items: center;
   justify-content: center;
   height: 100%;
-  transition: background-color var(--kit-dur) var(--kit-ease), color var(--kit-dur) var(--kit-ease);
+  transition: background-color var(--kit-dur) var(--kit-ease), color var(--kit-dur) var(--kit-ease), transform var(--kit-dur) var(--kit-ease);
 }
 
 .open-in .open-primary { gap: 5px; padding-inline: 7px; color: var(--foreground); }
-.open-in .open-primary > :is(svg, img) { width: 16px; height: 16px; flex: none; }
+.open-in .open-primary > :is(svg, img) { width: 14px; height: 14px; flex: none; }
 .open-in .open-options { width: 20px; border-left: 1px solid var(--border); color: var(--muted-foreground); }
 .open-in .open-options > svg { width: 12px; height: 12px; flex: none; }
 
@@ -139,6 +144,9 @@
 .open-in > button[data-popup-open] {
   background: var(--hover);
   color: var(--foreground);
+}
+.open-in > button:active:not(:disabled):not([aria-haspopup]) {
+  transform: scale(0.97);
 }
 
 /* Breadcrumb Menu */

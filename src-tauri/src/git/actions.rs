@@ -76,7 +76,117 @@ fn upstream(root: &Path, branch: &str) -> Option<Upstream> {
     })
 }
 
-fn update_index(root: &Path, paths: &[String], staged: bool) -> Result<(), String> {
+pub struct ActionPreview {
+    pub info: ActionInfo,
+    pub file_count: usize,
+    pub auto_stage: bool,
+    pub tracked_count: usize,
+    pub untracked_count: usize,
+}
+
+fn validate_discard_paths(
+    root: &Path,
+    paths: &[String],
+) -> Result<(Vec<u8>, usize, Vec<String>), String> {
+    if paths.is_empty() {
+        return Err("read".into());
+    }
+    if paths.len() > 10_000 {
+        return Err("large".into());
+    }
+    let entries = changes(root)?;
+    let mut status_by_path = std::collections::HashMap::new();
+    let mut parents = HashSet::new();
+    for entry in &entries {
+        if !entry.staged && entry.status != 'U' {
+            status_by_path.insert(entry.path.as_str(), entry.status);
+        }
+        for (index, _) in entry.path.match_indices('/') {
+            parents.insert(&entry.path[..index]);
+        }
+    }
+    let mut tracked_input = Vec::new();
+    let mut tracked_count = 0usize;
+    let mut untracked = Vec::new();
+    let mut seen = HashSet::new();
+    for path in paths {
+        validate(path)?;
+        if path.contains('\0')
+            || path
+                .split('/')
+                .any(|c| c.is_empty() || c == "." || c.eq_ignore_ascii_case(".git"))
+            || !seen.insert(path)
+            || parents.contains(path.as_str())
+        {
+            return Err("read".into());
+        }
+        let Some(&status) = status_by_path.get(path.as_str()) else {
+            return Err("stale".into());
+        };
+        let mut item = root.to_owned();
+        for part in Path::new(path).components() {
+            item.push(part);
+            match item.symlink_metadata() {
+                Ok(meta) if meta.is_symlink() || (item == root.join(path) && !meta.is_file()) => {
+                    return Err("read".into())
+                }
+                Ok(_) => (),
+                Err(e) if e.kind() == std::io::ErrorKind::NotFound => break,
+                Err(_) => return Err("read".into()),
+            }
+        }
+        if status == '?' {
+            untracked.push(path.clone());
+        } else {
+            tracked_input.extend_from_slice(path.as_bytes());
+            tracked_input.push(0);
+            tracked_count += 1;
+        }
+    }
+    Ok((tracked_input, tracked_count, untracked))
+}
+
+fn remove_untracked_file(abs: &Path) -> Result<(), String> {
+    let meta = abs.symlink_metadata().map_err(|_| "read".to_owned())?;
+    if meta.is_symlink() || !meta.is_file() {
+        return Err("read".into());
+    }
+    #[cfg(all(target_os = "macos", not(test)))]
+    {
+        use objc2_foundation::{NSFileManager, NSString, NSURL};
+        let path_str = abs.to_str().ok_or_else(|| "read".to_owned())?;
+        let url = NSURL::fileURLWithPath(&NSString::from_str(path_str));
+        NSFileManager::defaultManager()
+            .trashItemAtURL_resultingItemURL_error(&url, None)
+            .map_err(|_| "gitError".to_owned())
+    }
+    #[cfg(any(not(target_os = "macos"), test))]
+    {
+        std::fs::remove_file(abs).map_err(|_| "gitError".to_owned())
+    }
+}
+
+fn discard_worktree(root: &Path, paths: &[String]) -> Result<(), String> {
+    let (tracked_input, tracked_count, untracked) = validate_discard_paths(root, paths)?;
+    if tracked_count > 0 {
+        write_git(
+            root,
+            &[
+                "restore",
+                "--worktree",
+                "--pathspec-from-file=-",
+                "--pathspec-file-nul",
+            ],
+            tracked_input,
+        )?;
+    }
+    for rel in untracked {
+        remove_untracked_file(&root.join(rel))?;
+    }
+    Ok(())
+}
+
+fn validate_index_paths(root: &Path, paths: &[String], staged: bool) -> Result<Vec<u8>, String> {
     if paths.is_empty() {
         return Err("read".into());
     }
@@ -128,6 +238,11 @@ fn update_index(root: &Path, paths: &[String], staged: bool) -> Result<(), Strin
         input.extend_from_slice(path.as_bytes());
         input.push(0);
     }
+    Ok(input)
+}
+
+fn update_index(root: &Path, paths: &[String], staged: bool) -> Result<(), String> {
+    let input = validate_index_paths(root, paths, staged)?;
     // Both commands accept literal NUL-separated names. Path-limited reset
     // also supports an unborn HEAD and leaves working files untouched.
     let cmd = if staged { "reset" } else { "add" };
@@ -230,7 +345,7 @@ fn write_git(root: &Path, args: &[&str], input: Vec<u8>) -> Result<(), String> {
         .args(["-c", "credential.interactive=false"])
         .args(args)
         .stdout(Stdio::null());
-    let timeout = if matches!(args.first(), Some(&"add" | &"reset")) {
+    let timeout = if matches!(args.first(), Some(&"add" | &"reset" | &"restore")) {
         30
     } else {
         90
@@ -342,6 +457,123 @@ pub fn action_info(root: &Path) -> Result<ActionInfo, String> {
     Ok(state(root)?.info)
 }
 
+fn verify_visible_staged(root: &Path, staged: &[String]) -> Result<(), String> {
+    // A normal commit includes every staged path, even gitlinks that
+    // the change panel deliberately omits. Never commit a hidden path.
+    let visible: HashSet<_> = changes(root)?
+        .into_iter()
+        .filter(|item| item.staged)
+        .map(|item| item.path)
+        .collect();
+    if visible.len() != staged.len() || staged.iter().any(|path| !visible.contains(path)) {
+        return Err("gitError".into());
+    }
+    Ok(())
+}
+
+fn check_commit_state(
+    root: &Path,
+    snapshot: &State,
+    paths: &[String],
+    message: &str,
+    push: bool,
+) -> Result<(usize, bool), String> {
+    if !snapshot.info.at_root {
+        return Err("read".into());
+    }
+    if message.trim().is_empty() || message.contains('\0') {
+        return Err("gitError".into());
+    }
+    if message.len() > 65536 {
+        return Err("large".into());
+    }
+    let (count, auto_stage) = if paths.is_empty() {
+        if snapshot.staged.is_empty() {
+            return Err("noStaged".into());
+        }
+        verify_visible_staged(root, &snapshot.staged)?;
+        (snapshot.staged.len(), false)
+    } else {
+        if !snapshot.staged.is_empty() {
+            return Err("stale".into());
+        }
+        validate_index_paths(root, paths, false)?;
+        (paths.len(), true)
+    };
+    if push {
+        let target = snapshot.target.as_ref().ok_or("noUpstream")?;
+        if snapshot.info.behind > 0 {
+            return Err("behind".into());
+        }
+        if target.push_url.lines().count() != 1 {
+            return Err("gitError".into());
+        }
+    }
+    Ok((count, auto_stage))
+}
+
+pub fn preview_action(
+    root: &Path,
+    op: &str,
+    paths: &[String],
+    message: &str,
+    expected: &str,
+) -> Result<ActionPreview, String> {
+    let snapshot = state(root)?;
+    if snapshot.info.token != expected {
+        return Err("stale".into());
+    }
+    if snapshot.conflict {
+        return Err("conflict".into());
+    }
+    if !snapshot.info.operation.is_empty() {
+        return Err("gitBusy".into());
+    }
+    match op {
+        "discard" => {
+            if !snapshot.info.at_root || !message.is_empty() {
+                return Err("read".into());
+            }
+            let (_, tracked_count, untracked) = validate_discard_paths(root, paths)?;
+            let untracked_count = untracked.len();
+            Ok(ActionPreview {
+                info: snapshot.info,
+                file_count: tracked_count + untracked_count,
+                auto_stage: false,
+                tracked_count,
+                untracked_count,
+            })
+        }
+        "commit" | "commit_and_push" => {
+            let (file_count, auto_stage) =
+                check_commit_state(root, &snapshot, paths, message, op == "commit_and_push")?;
+            Ok(ActionPreview {
+                info: snapshot.info,
+                file_count,
+                auto_stage,
+                tracked_count: 0,
+                untracked_count: 0,
+            })
+        }
+        "fetch" | "pull" | "push" => {
+            if !snapshot.info.at_root || !paths.is_empty() || !message.is_empty() {
+                return Err("read".into());
+            }
+            if snapshot.target.is_none() {
+                return Err("noUpstream".into());
+            }
+            Ok(ActionPreview {
+                info: snapshot.info,
+                file_count: 0,
+                auto_stage: false,
+                tracked_count: 0,
+                untracked_count: 0,
+            })
+        }
+        _ => Err("gitError".into()),
+    }
+}
+
 pub fn action(
     root: &Path,
     op: &str,
@@ -363,36 +595,58 @@ pub fn action(
     if matches!(op, "stage" | "unstage") && message.is_empty() {
         return update_index(root, paths, op == "unstage");
     }
+    if op == "discard" && message.is_empty() {
+        if !info.at_root {
+            return Err("read".into());
+        }
+        return discard_worktree(root, paths);
+    }
+    if matches!(op, "commit" | "commit_and_push") {
+        let push = op == "commit_and_push";
+        check_commit_state(root, &snapshot, paths, message, push)?;
+        if !paths.is_empty() {
+            update_index(root, paths, false)?;
+            let after_stage = state(root)?;
+            if after_stage.conflict
+                || !after_stage.info.operation.is_empty()
+                || after_stage.staged.is_empty()
+            {
+                return Err("stale".into());
+            }
+            if push
+                && (after_stage.target != snapshot.target
+                    || after_stage.info.branch != snapshot.info.branch
+                    || after_stage.info.behind > 0)
+            {
+                return Err("stale".into());
+            }
+            verify_visible_staged(root, &after_stage.staged)?;
+        }
+        // No pathspec and no -a: commit exactly the index, running normal hooks.
+        write_git(
+            root,
+            &["commit", "--quiet", "-F", "-"],
+            message.as_bytes().to_vec(),
+        )?;
+        if !push {
+            return Ok(());
+        }
+        // Once the commit exists locally, never roll it back if push fails.
+        let next = state(root).map_err(|_| "commitSavedPushFailed".to_owned())?;
+        if next.target.is_none()
+            || next.info.behind > 0
+            || next.info.branch != snapshot.info.branch
+            || next.target != snapshot.target
+            || !next.info.operation.is_empty()
+        {
+            return Err("commitSavedPushFailed".into());
+        }
+        return sync(root, next, "push").map_err(|_| "commitSavedPushFailed".to_owned());
+    }
     if !info.at_root || !paths.is_empty() {
         return Err("read".into());
     }
     match op {
-        "commit" if !message.trim().is_empty() && !message.contains('\0') => {
-            if message.len() > 65536 {
-                return Err("large".into());
-            }
-            if snapshot.staged.is_empty() {
-                return Err("noStaged".into());
-            }
-            // A normal commit includes every staged path, even gitlinks that
-            // the change panel deliberately omits. Never commit a hidden path.
-            let visible: HashSet<_> = changes(root)?
-                .into_iter()
-                .filter(|item| item.staged)
-                .map(|item| item.path)
-                .collect();
-            if visible.len() != snapshot.staged.len()
-                || snapshot.staged.iter().any(|path| !visible.contains(path))
-            {
-                return Err("gitError".into());
-            }
-            // No pathspec and no -a: commit exactly the index, running normal hooks.
-            write_git(
-                root,
-                &["commit", "--quiet", "-F", "-"],
-                message.as_bytes().to_vec(),
-            )
-        }
         "fetch" | "pull" | "push" if message.is_empty() => sync(root, snapshot, op),
         _ => Err("gitError".into()),
     }

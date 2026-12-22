@@ -1,5 +1,9 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { emit, TauriEvent } from "@tauri-apps/api/event";
+import { clearMocks, mockIPC, mockWindows } from "@tauri-apps/api/mocks";
+import { getCurrentWindow } from "@tauri-apps/api/window";
 import {
   allowed, chord, defaults, defaultShortcuts, displayShortcut, matchShortcut,
   readShortcuts, resolveShortcutConflict, saveShortcuts, shortcutOwner,
@@ -10,6 +14,12 @@ test("default shortcuts are unique and platform aware", () => {
   const windows = defaultShortcuts(false);
   assert.equal(new Set(Object.values(mac)).size, Object.values(mac).length);
   assert.equal(mac.openFile, "Meta+O");
+  assert.equal(mac.edit, "Meta+E");
+  assert.equal(mac.save, "Meta+S");
+  assert.equal(windows.edit, "Ctrl+E");
+  assert.equal(windows.save, "Ctrl+S");
+  assert.equal(mac.close, "Meta+W");
+  assert.equal(windows.close, "Ctrl+W");
   assert.equal(mac.closeWindow, "Meta+Shift+W");
   assert.equal(windows.openFile, "Ctrl+O");
   assert.equal(windows.closeWindow, "Ctrl+Shift+W");
@@ -21,6 +31,38 @@ test("default shortcuts are unique and platform aware", () => {
   }
   assert.equal(displayShortcut("Meta+Shift+O", true), "⌘⇧O");
   assert.equal(displayShortcut("Ctrl+Shift+Tab", false), "Ctrl+Shift+Tab");
+});
+
+test("Tauri can finish closing after the unsaved-changes guard releases the window", async t => {
+  const capability = JSON.parse(readFileSync(new URL("../src-tauri/capabilities/main.json", import.meta.url), "utf8"));
+  const original = Object.getOwnPropertyDescriptor(globalThis, "window");
+  Object.defineProperty(globalThis, "window", { configurable:true, value:{ crypto:globalThis.crypto } });
+  t.after(() => {
+    clearMocks();
+    if (original) Object.defineProperty(globalThis, "window", original);
+    else Reflect.deleteProperty(globalThis, "window");
+  });
+  const commands: string[] = [];
+  mockIPC(command => { commands.push(command); }, { shouldMockEvents:true });
+  for (const label of ["main", "viewer-1"]) {
+    mockWindows(label);
+    const win = getCurrentWindow();
+    let unsaved = true;
+    const stop = await win.onCloseRequested(event => { if (unsaved) event.preventDefault(); });
+    await emit(TauriEvent.WINDOW_CLOSE_REQUESTED);
+    assert.deepEqual(commands, []);
+    unsaved = false;
+    await win.close();
+    await emit(TauriEvent.WINDOW_CLOSE_REQUESTED);
+    assert.deepEqual(commands, ["plugin:window|close", "plugin:window|destroy"]);
+    assert.ok(capability.windows.includes(label) || label.startsWith("viewer-") && capability.windows.includes("viewer-*"));
+    for (const command of commands) {
+      const permission = "core:window:allow-" + command.split("|")[1];
+      assert.ok(capability.permissions.includes(permission), `Missing ${permission} for ${label}`);
+    }
+    commands.length = 0;
+    stop();
+  }
 });
 
 test("normalizes keyboard events to stored chords", () => {
@@ -107,6 +149,28 @@ test("scope, focus, IME and repeat guard shortcuts, and new settings are read wi
     key, code:"", metaKey:mac, ctrlKey:!mac, composedPath:() => [], ...extra,
   } as KeyboardEvent);
   const input = { composedPath: () => [new Element()] };
+  const editor = { composedPath: () => [new Element(), Object.assign(new Element(), {
+    classList: { contains: (value: string) => value === "file-preview-virtualizer" },
+  })] };
+  const editorSearch = { composedPath: () => [new Element(), Object.assign(new Element(), {
+    hasAttribute: (name: string) => name === "data-search-panel",
+  }), Object.assign(new Element(), {
+    classList: { contains: (value: string) => value === "file-preview-virtualizer" },
+  })] };
+  for (const [key, action] of [["e","edit"], ["s","save"]]) {
+    assert.equal(matchShortcut(event(key), "editor"), action);
+    assert.equal(matchShortcut(event(key, editor), "editor"), action);
+    assert.equal(matchShortcut(event(key, input), "editor"), undefined);
+    assert.equal(matchShortcut(event(key, { ...editor, isComposing:true }), "editor"), undefined);
+    assert.equal(matchShortcut(event(key, editor), "reader"), undefined);
+  }
+  assert.equal(matchShortcut(event("g", editor), "reader"), "goLine");
+  assert.equal(matchShortcut(event("w", editor)), "close");
+  assert.equal(matchShortcut(event("b", editor)), "sidebar");
+  assert.equal(matchShortcut(event("s", editorSearch), "editor"), "save");
+  assert.equal(matchShortcut(event("g", editorSearch), "reader"), undefined);
+  assert.equal(matchShortcut(event("e", editorSearch), "editor"), undefined);
+  assert.equal(matchShortcut(event("b", editorSearch)), undefined);
   assert.equal(matchShortcut(event("o")), "openFile");
   assert.equal(matchShortcut(event("k")), "switcher");
   assert.equal(matchShortcut(event("w")), "close");

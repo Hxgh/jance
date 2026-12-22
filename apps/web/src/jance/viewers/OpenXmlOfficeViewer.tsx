@@ -18,8 +18,13 @@ export default function OpenXmlOfficeViewer({ kind, size, read, onError }: {
   useEffect(() => {
     let active = true;
     async function load() {
-      const data = new Uint8Array(size);
       const chunk = 4 * 1024 * 1024;
+      if (size <= chunk) {
+        const part = await read(0, size);
+        if (active) setBytes(new Uint8Array(part));
+        return;
+      }
+      const data = new Uint8Array(size);
       for (let offset = 0; offset < size; offset += chunk) {
         const part = await read(offset, Math.min(chunk, size - offset));
         if (!active) return;

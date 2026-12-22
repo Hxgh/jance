@@ -15,30 +15,60 @@ pub struct Preview {
     pub next_offset: Option<u64>,
     pub size: u64,
     pub plain: bool,
+    pub revision: String,
+    pub encoding: String,
+    pub eol: String,
+    pub readonly: bool,
+    pub editable: bool,
 }
 
-/// Reads a bounded UTF-8 text preview starting at `offset` from an already-opened regular `file`.
+// A content token, not a timestamp: touching a file does not invalidate an edit.
+pub(super) fn revision(bytes: &[u8]) -> String {
+    let mut a = 0xcbf29ce484222325_u64;
+    let mut b = 0x9e3779b97f4a7c15_u64;
+    for &byte in bytes {
+        a = (a ^ u64::from(byte)).wrapping_mul(0x100000001b3);
+        b = b
+            .rotate_left(7)
+            .wrapping_add(a)
+            .wrapping_mul(0x9e3779b185ebca87);
+    }
+    format!("{:x}-{a:016x}{b:016x}", bytes.len())
+}
+
+pub(super) fn line_endings(text: &str) -> &'static str {
+    let mut bytes = text.bytes().peekable();
+    let mut eol = "none";
+    while let Some(byte) = bytes.next() {
+        let current = match byte {
+            b'\r' if bytes.next_if_eq(&b'\n').is_some() => "crlf",
+            b'\r' => return "mixed",
+            b'\n' => "lf",
+            _ => continue,
+        };
+        if eol != "none" && current != eol {
+            return "mixed";
+        }
+        eol = current;
+    }
+    eol
+}
+
+/// Reads a bounded text preview starting at `offset` from an already-opened regular `file`.
 ///
 /// Files up to 1 MiB are read in one shot for frontend syntax highlighting unless any line exceeds
 /// 16 KiB. Larger files are forced to `plain = true` and paged in chunks of up to ~256 KiB aligned
 /// on UTF-8 character boundaries.
 pub fn read(mut file: File, offset: u64) -> Result<Preview, String> {
-    let size = file.metadata().map_err(|_| "read".to_string())?.len();
+    let metadata = file.metadata().map_err(|_| "read")?;
+    let readonly = metadata.permissions().readonly();
+    let size = metadata.len();
     if offset > size || (size > 0 && offset == size) {
         return Err("read".into());
     }
 
     file.seek(SeekFrom::Start(offset))
         .map_err(|_| "read".to_string())?;
-
-    if size == 0 {
-        return Ok(Preview {
-            text: String::new(),
-            next_offset: None,
-            size: 0,
-            plain: false,
-        });
-    }
 
     let remaining = size - offset;
     let read_limit = if size <= FULL_READ_LIMIT {
@@ -56,33 +86,47 @@ pub fn read(mut file: File, offset: u64) -> Result<Preview, String> {
         .map_err(|_| "read".to_string())?;
 
     // Concurrent truncation to <= offset leaves nothing to read for a non-empty range.
-    if buf.is_empty() {
+    if buf.is_empty() && size != 0 {
         return Err("read".into());
     }
 
-    if offset == 0 && size <= FULL_READ_LIMIT {
-        if let Some((encoding, prefix)) = encoding_rs::Encoding::for_bom(&buf) {
-            let (text, invalid) = encoding.decode_without_bom_handling(&buf[prefix..]);
-            if invalid || text.contains('\0') {
-                return Err("binary".into());
-            }
-            return Ok(Preview {
-                plain: has_long_line(&text),
-                text: text.into_owned(),
-                size,
-                next_offset: None,
-            });
+    // Paged previews only fingerprint the bounded slice and are never writable.
+    let revision = revision(&buf);
+    let bom =
+        encoding_rs::Encoding::for_bom(&buf).filter(|_| offset == 0 && size <= FULL_READ_LIMIT);
+    let (text, next_offset, encoding) = if let Some((codec, prefix)) = bom {
+        let (text, invalid) = codec.decode_without_bom_handling(&buf[prefix..]);
+        if invalid {
+            return Err("binary".into());
         }
-    }
-    if buf.contains(&0) {
+        let encoding = if codec == encoding_rs::UTF_16LE {
+            "utf-16le"
+        } else if codec == encoding_rs::UTF_16BE {
+            "utf-16be"
+        } else {
+            "utf-8-bom"
+        };
+        (text.into_owned(), None, encoding)
+    } else {
+        let hit_eof = (buf.len() as u64) < read_limit || offset + (buf.len() as u64) >= size;
+        let (text, next_offset) = decode_chunk(buf, offset, hit_eof)?;
+        (text, next_offset, "utf-8")
+    };
+    if text.contains('\0') {
         return Err("binary".into());
     }
-
-    let hit_eof = (buf.len() as u64) < read_limit || offset + (buf.len() as u64) >= size;
-    let (text, next_offset) = decode_chunk(buf, offset, hit_eof)?;
     let plain = size > FULL_READ_LIMIT || has_long_line(&text);
 
     Ok(Preview {
+        revision,
+        encoding: encoding.into(),
+        eol: line_endings(&text).into(),
+        readonly,
+        editable: offset == 0
+            && !plain
+            && next_offset.is_none()
+            && !readonly
+            && size <= FULL_READ_LIMIT,
         text,
         next_offset,
         size,
@@ -195,6 +239,11 @@ mod tests {
                 next_offset: None,
                 size: 0,
                 plain: false,
+                revision: revision(b""),
+                encoding: "utf-8".into(),
+                eol: "none".into(),
+                readonly: false,
+                editable: true,
             }
         );
         assert_eq!(read(empty.open(), 1).unwrap_err(), "read");
@@ -247,6 +296,7 @@ mod tests {
         let over_file = TempFile::new(over.as_bytes());
         let p = read(over_file.open(), 0).unwrap();
         assert!(p.plain);
+        assert!(!p.editable);
         assert_eq!(p.next_offset, None);
     }
 
@@ -272,6 +322,7 @@ mod tests {
         loop {
             let page = read(file.open(), offset).unwrap();
             assert!(page.plain);
+            assert!(!page.editable);
             assert_eq!(page.size, content.len() as u64);
             assert!(page.text.len() <= PAGE_READ_LIMIT as usize);
             collected.push_str(&page.text);

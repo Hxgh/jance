@@ -77,7 +77,7 @@ async fn choose_project(
             state.reset();
             dock::remove(window.app_handle(), window.label());
         }
-        let request = if let Some(source) = source {
+        let request = if let Some(source) = source.as_deref().filter(|s| *s != "current") {
             desktop::incoming(&window, source == "startup")
         } else {
             let dialog = window.dialog().file().set_parent(&window);
@@ -107,6 +107,16 @@ async fn choose_project(
             return Ok(None);
         }
         let first = request.paths.first().ok_or("read")?;
+        // Only ordinary single-item picks can redirect to an existing tab.
+        // Incoming drops, startup and "add to this window" have a destination.
+        if source.is_none()
+            && request.paths.len() == 1
+            && first.canonicalize().is_ok_and(|path| {
+                dock::focus_opened(window.app_handle(), &path, Some(window.label()))
+            })
+        {
+            return Ok(None);
+        }
         let is_folder = first.is_dir();
         let mut project = None;
         let workspace = if !is_folder && active.is_some() {
@@ -183,6 +193,24 @@ async fn read_file(
     tauri::async_runtime::spawn_blocking(move || filesystem::read(&root, &path, offset))
         .await
         .map_err(|_| "read")?
+}
+
+#[tauri::command]
+async fn write_file(
+    window: WebviewWindow,
+    id: u64,
+    path: String,
+    text: String,
+    expected_revision: String,
+    encoding: String,
+    eol: String,
+) -> Result<filesystem::write::WriteResult, String> {
+    let (root, key) = windows::workspace(&window, id)?.file_root(id, &path)?;
+    tauri::async_runtime::spawn_blocking(move || {
+        filesystem::write::save(&root, &key, &text, &expected_revision, &encoding, &eol)
+    })
+    .await
+    .map_err(|_| "read")?
 }
 
 #[tauri::command]
@@ -289,49 +317,142 @@ async fn git_action(
 ) -> Result<bool, String> {
     let root = windows::workspace(&window, id)?.directory(id)?;
     tauri::async_runtime::spawn_blocking(move || {
-        let GitAction { op, paths, message, expected } = request;
+        let GitAction {
+            op,
+            paths,
+            message,
+            expected,
+        } = request;
         let index = matches!(op.as_str(), "stage" | "unstage");
-        if paths.len() > 10000 || message.len() > 65536 || index == paths.is_empty() {
+        let discard = op == "discard";
+        let commit = matches!(op.as_str(), "commit" | "commit_and_push");
+        if paths.len() > 10000
+            || message.len() > 65536
+            || ((index || discard) && paths.is_empty())
+            || (!index && !discard && !commit && !paths.is_empty())
+        {
             return Err("read".into());
         }
-        if !index || paths.len() > 1 {
-            let info = git::action_info(&root)?;
-            if info.token != expected {
-                return Err("stale".into());
-            }
-            let title = match op.as_str() {
-                "stage" => ["Stage changes", "暂存更改"],
-                "unstage" => ["Unstage changes", "取消暂存"],
-                "commit" => ["Commit staged changes", "提交已暂存的更改"],
-                "fetch" => ["Fetch", "获取远程更新"],
-                "pull" => ["Fast-forward only", "仅快进拉取"],
-                "push" => ["Push", "推送"],
+        if !index {
+            let preview = git::preview_action(&root, &op, &paths, &message, &expected)?;
+            let info = &preview.info;
+            let branch = if info.branch.is_empty() {
+                "HEAD"
+            } else {
+                &info.branch
+            };
+            let count = preview.file_count;
+            let title = match (op.as_str(), preview.auto_stage) {
+                ("discard", _) => ["Discard changes", "放弃更改"],
+                ("commit", true) => ["Stage & commit", "暂存并提交"],
+                ("commit", false) => ["Commit staged changes", "提交已暂存的更改"],
+                ("commit_and_push", true) => ["Stage, commit & push", "暂存、提交并推送"],
+                ("commit_and_push", false) => ["Commit & push", "提交并推送"],
+                ("fetch", _) => ["Fetch", "获取远程更新"],
+                ("pull", _) => ["Fast-forward only", "仅快进拉取"],
+                ("push", _) => ["Push", "推送"],
                 _ => return Err("gitError".into()),
             }[zh as usize];
-            let branch = if info.branch.is_empty() { "HEAD" } else { &info.branch };
-            let detail = match op.as_str() {
-                "stage" | "unstage" => {
-                    let count = paths.len();
-                    let files = paths.iter().take(6).cloned().collect::<Vec<_>>().join("\n");
-                    if zh { format!("{count} 个文件\n{files}") } else { format!("{count} files\n{files}") }
-                }
-                "commit" => {
-                    let subject: String = message.trim().lines().next().unwrap_or_default().chars().take(200).collect();
-                    if zh { format!("仅提交暂存区内容，可能运行仓库钩子。\n\n{subject}") }
-                    else { format!("Only staged changes will be committed. Repository hooks may run.\n\n{subject}") }
-                }
-                _ if info.upstream.is_empty() => return Err("noUpstream".into()),
-                "push" => format!("{branch} → {}  (↑{})", info.upstream, info.ahead),
-                _ => format!("{} → {branch}", info.upstream),
+            let body = if discard {
+                let trash = cfg!(target_os = "macos");
+                let summary = if count == 1 {
+                    let target = &paths[0];
+                    if preview.untracked_count == 1 {
+                        if zh {
+                            if trash {
+                                format!("将未跟踪文件移到废纸篓：\n{target}")
+                            } else {
+                                format!("永久删除未跟踪文件（不可撤销）：\n{target}")
+                            }
+                        } else if trash {
+                            format!("Move untracked file to Trash:\n{target}")
+                        } else {
+                            format!("Permanently delete untracked file (cannot be undone):\n{target}")
+                        }
+                    } else if zh {
+                        format!("放弃未暂存更改（不可撤销）：\n{target}")
+                    } else {
+                        format!("Discard unstaged changes (cannot be undone):\n{target}")
+                    }
+                } else {
+                    let tracked = preview.tracked_count;
+                    let untracked = preview.untracked_count;
+                    match (tracked > 0, untracked > 0, zh) {
+                        (true, true, true) => format!(
+                            "还原 {tracked} 个已修改文件（不可撤销），并将 {untracked} 个未跟踪文件{}。",
+                            if trash { "移到废纸篓" } else { "永久删除" }
+                        ),
+                        (true, true, false) => format!(
+                            "Restore {tracked} modified files (cannot be undone) and {} {untracked} untracked files.",
+                            if trash { "move to Trash" } else { "permanently delete" }
+                        ),
+                        (true, false, true) => format!("还原 {tracked} 个已修改文件的未暂存更改（不可撤销）。"),
+                        (true, false, false) => format!("Restore unstaged changes in {tracked} files (cannot be undone)."),
+                        (false, true, true) => format!(
+                            "将 {untracked} 个未跟踪文件{}。",
+                            if trash { "移到废纸篓" } else { "永久删除（不可撤销）" }
+                        ),
+                        _ => format!(
+                            "{} {untracked} untracked files.",
+                            if trash { "Move to Trash" } else { "Permanently delete (cannot be undone)" }
+                        ),
+                    }
+                };
+                format!("{title}  ·  {branch}\n{}\n\n{summary}", root.display())
+            } else if commit {
+                let subject: String = message
+                    .trim()
+                    .lines()
+                    .next()
+                    .unwrap_or_default()
+                    .chars()
+                    .take(200)
+                    .collect();
+                let files = if zh {
+                    if preview.auto_stage {
+                        format!("暂存并提交 {count} 个文件")
+                    } else {
+                        format!("提交已暂存的 {count} 个文件")
+                    }
+                } else {
+                    let noun = if count == 1 { "file" } else { "files" };
+                    if preview.auto_stage {
+                        format!("Stage and commit {count} {noun}")
+                    } else {
+                        format!("Commit {count} staged {noun}")
+                    }
+                };
+                let head = if op == "commit_and_push" {
+                    format!("{branch} → {}", info.upstream)
+                } else {
+                    format!("{title}  ·  {branch}")
+                };
+                let note = match (op == "commit_and_push", zh) {
+                    (true, true) => format!("随后推送至 {}，可能运行仓库钩子。", info.upstream),
+                    (true, false) => {
+                        format!("Then push to {}. Repository hooks may run.", info.upstream)
+                    }
+                    (false, true) => "可能运行仓库钩子。".into(),
+                    (false, false) => "Repository hooks may run.".into(),
+                };
+                format!("{head}\n{}\n\n{files}\n{note}\n\n{subject}", root.display())
+            } else {
+                let detail = match op.as_str() {
+                    "push" => format!("{branch} → {}  (↑{})", info.upstream, info.ahead),
+                    _ => format!("{} → {branch}", info.upstream),
+                };
+                format!("{title}  ·  {branch}\n{}\n\n{detail}", root.display())
             };
-            if !confirm(&window, zh, title, format!("{}  ·  {branch}\n{}\n\n{detail}", title, root.display())) {
+            if !confirm(&window, zh, title, body) {
                 return Ok(false);
             }
         }
         windows::workspace(&window, id)?;
         git::action(&root, &op, &paths, &message, &expected)?;
         Ok(true)
-    }).await.map_err(|_| "gitError")?
+    })
+    .await
+    .map_err(|_| "gitError")?
 }
 
 #[tauri::command]
@@ -515,7 +636,7 @@ pub fn run() {
                 window.state::<windows::Windows>().remove(window.label())
             }
             tauri::WindowEvent::CloseRequested { .. } => {
-                if window.label() == "main" {
+                if desktop::is_primary(window.app_handle(), window.label()) {
                     desktop::save_window(window);
                 }
             }
@@ -528,12 +649,15 @@ pub fn run() {
             dock::update_dock,
             dock::history_list,
             dock::history_activate,
+            dock::history_remove,
             dock::history_clear,
             git_action_info,
             git_action,
             filesystem::media::open_media,
             filesystem::media::close_media,
             windows::new_window,
+            #[cfg(target_os = "macos")]
+            windows::window_edited,
             windows::close_project,
             windows::activate_project,
             inspect_document,
@@ -548,6 +672,7 @@ pub fn run() {
             desktop::file_action,
             list_directory,
             read_file,
+            write_file,
             read_image,
             git_changes,
             git_patch,
@@ -597,6 +722,26 @@ pub fn run() {
     .expect("Jance could not start")
     .run(|app, event| {
         #[cfg(target_os = "macos")]
+        match &event {
+            // Tauri requests an implicit exit after destroying the last
+            // window. Keep the regular Dock app, not a hidden WebView.
+            tauri::RunEvent::ExitRequested {
+                api, code: None, ..
+            } => {
+                api.prevent_exit();
+                dock::set_idle(app, true);
+                return;
+            }
+            tauri::RunEvent::Reopen {
+                has_visible_windows: false,
+                ..
+            } => {
+                dock::reopen(app);
+                return;
+            }
+            _ => {}
+        }
+        #[cfg(target_os = "macos")]
         if let tauri::RunEvent::Opened { ref urls } = event {
             let windows = app.webview_windows();
             let focused = windows
@@ -610,27 +755,52 @@ pub fn run() {
                 .map(|dir| read_open_mode(&dir.join("external-file-open-mode.json")))
                 .unwrap_or_default();
             let state = app.state::<windows::Windows>();
+            if windows.is_empty() && mode != routing::ExternalFileOpenMode::NewWindow {
+                let paths: Vec<_> = urls
+                    .iter()
+                    .filter_map(|url| url.to_file_path().ok()?.canonicalize().ok())
+                    .collect();
+                if !paths.is_empty() {
+                    let _ = windows::create(
+                        app,
+                        Some(desktop::Request {
+                            paths,
+                            position: None,
+                        }),
+                    );
+                }
+                return;
+            }
             let snapshots = state
                 .snapshot()
                 .into_iter()
-                .map(|(label, state)| routing::WindowSnapshot {
-                    focused: focused.as_deref() == Some(label.as_str()),
-                    standalone: state
-                        .workspace_snapshot()
-                        .iter()
-                        .all(|(_, _, folder)| !*folder),
-                    workspaces: state
-                        .workspace_snapshot()
-                        .into_iter()
-                        .map(|(id, root, folder)| routing::WorkspaceSnapshot { id, root, folder })
-                        .collect(),
-                    label,
+                .map(|(label, state)| {
+                    let workspaces = state.workspace_snapshot();
+                    routing::WindowSnapshot {
+                        focused: focused.as_deref() == Some(label.as_str()),
+                        standalone: workspaces.iter().all(|(_, _, folder)| !*folder),
+                        workspaces: workspaces
+                            .into_iter()
+                            .map(|(id, root, folder)| routing::WorkspaceSnapshot {
+                                id,
+                                root,
+                                folder,
+                            })
+                            .collect(),
+                        label,
+                    }
                 })
                 .collect::<Vec<_>>();
             for path in urls
                 .iter()
                 .filter_map(|url| url.to_file_path().ok()?.canonicalize().ok())
             {
+                if mode == routing::ExternalFileOpenMode::DocumentWindow
+                    && urls.len() == 1
+                    && dock::focus_opened(app, &path, focused.as_deref())
+                {
+                    continue;
+                }
                 let target = routing::route_external_path(
                     &path,
                     path.is_dir(),

@@ -1,6 +1,6 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
-import { File, Folder, Search } from "lucide-react";
-import { historyActivate, historyClear, historyList, type HistoryEntry, type HistorySnapshot } from "../core/bridge";
+import { File, Folder, Search, X } from "lucide-react";
+import { historyActivate, historyClear, historyList, historyRemove, type HistoryEntry, type HistorySnapshot } from "../core/bridge";
 import { errorMessage, useMessages } from "../core/i18n";
 
 type Row = { kind: "opened" | "recent"; entry: HistoryEntry };
@@ -79,12 +79,32 @@ export function Switcher({ close }: { close: () => void }) {
     }, setError);
   }
 
+  function removeRecent(path: string) {
+    void historyRemove(path).then(() => {
+      setSnapshot(old => old ? { ...old, recent: old.recent.filter(item => item.path !== path) } : old);
+    }, setError);
+  }
+
   const title = t("switcher");
   const renderRow = (row: Row, i: number) => {
     const { entry, kind } = row;
-    const otherWin = kind === "opened" && !entry.currentWindow;
-    return <button key={`${kind}:${entry.window ?? ""}:${entry.projectId ?? ""}:${entry.path}`}
-      type="button" role="option" tabIndex={-1}
+    const key = `${kind}:${entry.window ?? ""}:${entry.projectId ?? ""}:${entry.path}`;
+    if (kind === "recent") {
+      return <div key={key} role="option" aria-selected={i === activeIndex} className="find-hit-row">
+        <button type="button" tabIndex={-1} className="find-hit" title={entry.path}
+          onClick={e => activate(row, e.metaKey || e.ctrlKey)}>
+          {entry.folder ? <Folder /> : <File />}
+          <span className="find-name">{entry.name}</span>
+          <span className="find-path">{parentPath(entry.path)}</span>
+        </button>
+        <button type="button" tabIndex={-1} className="find-remove" aria-label={t("removeRecent")} title={t("removeRecent")}
+          onClick={() => removeRecent(entry.path)}>
+          <X />
+        </button>
+      </div>;
+    }
+    const otherWin = !entry.currentWindow;
+    return <button key={key} type="button" role="option" tabIndex={-1}
       className={otherWin ? "find-hit has-badge" : "find-hit"} aria-selected={i === activeIndex} title={entry.path}
       onClick={e => activate(row, e.metaKey || e.ctrlKey)}>
       {entry.folder ? <Folder /> : <File />}
@@ -97,7 +117,7 @@ export function Switcher({ close }: { close: () => void }) {
   return <dialog className="finder" ref={dialog} aria-label={title} onCancel={close}
     onPointerDown={e => { if (e.target === e.currentTarget) close(); }}
     onKeyDown={e => {
-      if (e.nativeEvent.isComposing || !rows.length) return;
+      if (e.nativeEvent.isComposing || e.keyCode === 229 || !rows.length) return;
       if (e.key === "Enter") activate(rows[activeIndex], e.metaKey || e.ctrlKey);
       else if (e.key === "ArrowDown" || e.key === "ArrowUp")
         setIndex((activeIndex + (e.key === "ArrowDown" ? 1 : -1) + rows.length) % rows.length);

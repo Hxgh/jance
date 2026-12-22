@@ -63,10 +63,6 @@ pub enum OpenTarget {
     NewWindow,
 }
 
-fn contains(root: &Path, path: &Path) -> bool {
-    path == root || path.starts_with(root)
-}
-
 /// Select the window/workspace that should receive an externally opened path.
 ///
 /// `is_folder` is supplied by the caller after canonicalising the path.  The
@@ -83,24 +79,6 @@ pub fn route_external_path(
         return OpenTarget::NewWindow;
     }
 
-    // A folder/file already belonging to an open folder workspace always wins
-    // in the default document mode.  Do not match a standalone-file root as a
-    // directory workspace; that would grant access to its siblings.
-    if mode == ExternalFileOpenMode::DocumentWindow && !is_folder {
-        for window in windows {
-            if let Some(workspace) = window
-                .workspaces
-                .iter()
-                .find(|workspace| workspace.folder && contains(&workspace.root, path))
-            {
-                return OpenTarget::ExistingWorkspace {
-                    window: window.label.clone(),
-                    workspace: workspace.id,
-                };
-            }
-        }
-    }
-
     let focused = active_window
         .and_then(|label| windows.iter().find(|window| window.label == label))
         .or_else(|| windows.iter().find(|window| window.focused));
@@ -115,11 +93,31 @@ pub fn route_external_path(
 
     if is_folder {
         return focused
-            .or_else(|| windows.first())
+            .or_else(|| windows.iter().min_by_key(|&window| &window.label))
             .map(|window| OpenTarget::ExistingWindow {
                 window: window.label.clone(),
             })
             .unwrap_or(OpenTarget::NewWindow);
+    }
+
+    // Exact tabs were handled by the caller. Prefer the most specific folder,
+    // then focus, then newest workspace ID (both snapshot maps are unordered).
+    let matching = windows
+        .iter()
+        .flat_map(|window| window.workspaces.iter().map(move |ws| (window, ws)))
+        .filter(|(_, ws)| ws.folder && path.starts_with(&ws.root))
+        .max_by_key(|(window, ws)| {
+            (
+                ws.root.components().count(),
+                focused.is_some_and(|w| w.label == window.label),
+                ws.id,
+            )
+        });
+    if let Some((window, ws)) = matching {
+        return OpenTarget::ExistingWorkspace {
+            window: window.label.clone(),
+            workspace: ws.id,
+        };
     }
 
     // Standalone files aggregate into an existing document-only window.  A
@@ -127,7 +125,13 @@ pub fn route_external_path(
     // available.
     windows
         .iter()
-        .find(|window| window.standalone && window.workspaces.iter().all(|ws| !ws.folder))
+        .filter(|window| window.standalone && window.workspaces.iter().all(|ws| !ws.folder))
+        .min_by_key(|&window| {
+            (
+                focused.is_none_or(|w| w.label != window.label),
+                &window.label,
+            )
+        })
         .map(|window| OpenTarget::ExistingWindow {
             window: window.label.clone(),
         })
@@ -190,6 +194,52 @@ mod tests {
                 workspace: 7,
             }
         );
+    }
+
+    #[test]
+    fn nested_roots_prefer_depth_then_focus_then_newest_regardless_of_map_order() {
+        let window = |label: &str, id, path| WindowSnapshot {
+            label: label.into(),
+            focused: false,
+            workspaces: vec![folder(id, path)],
+            standalone: false,
+        };
+        let mut windows = [
+            window("main", 30, "/work"),
+            window("one", 10, "/work/app"),
+            window("two", 20, "/work/app"),
+        ];
+        let target = |label: &str, workspace| OpenTarget::ExistingWorkspace {
+            window: label.into(),
+            workspace,
+        };
+        for _ in 0..2 {
+            let route = |focus, mode| {
+                route_external_path(Path::new("/work/app/code.rs"), false, mode, &windows, focus)
+            };
+            use ExternalFileOpenMode::*;
+            assert_eq!(route(Some("main"), DocumentWindow), target("two", 20));
+            assert_eq!(route(Some("one"), DocumentWindow), target("one", 10));
+            assert_eq!(route(None, DocumentWindow), target("two", 20));
+            assert_eq!(
+                route(Some("main"), ActiveWindow),
+                OpenTarget::ExistingWindow {
+                    window: "main".into()
+                }
+            );
+            assert_eq!(route(Some("one"), NewWindow), OpenTarget::NewWindow);
+            assert_eq!(
+                route_external_path(
+                    Path::new("/work/apple/a"),
+                    false,
+                    DocumentWindow,
+                    &windows,
+                    None
+                ),
+                target("main", 30)
+            );
+            windows.reverse();
+        }
     }
 
     #[test]

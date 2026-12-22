@@ -46,6 +46,16 @@ struct Project {
 }
 
 impl Project {
+    fn has_folder(&self) -> bool {
+        self.entries.iter().any(|(item, _)| item.folder)
+    }
+
+    /// Global Dock & workspace history tracks folder workspaces and standalone/external
+    /// documents, not relative files browsed inside a folder workspace.
+    fn is_global_entry(has_folder: bool, item: &Item, key: Option<&str>) -> bool {
+        item.folder || !has_folder || key.is_some_and(|k| Path::new(k).is_absolute())
+    }
+
     fn collect(
         ws: &Workspace,
         label: &str,
@@ -116,6 +126,23 @@ struct Dock {
 }
 
 impl Dock {
+    // Projects are newest first. A matching tab in the requesting window
+    // takes precedence, even if a different window reported its tabs later.
+    fn opened(
+        &self,
+        path: &Path,
+        preferred: Option<&str>,
+    ) -> Option<(String, u64, Option<String>)> {
+        self.projects
+            .iter()
+            .filter_map(|project| {
+                let (_, key) = project.entries.iter().find(|(item, _)| item.path == path)?;
+                Some((project, key))
+            })
+            .min_by_key(|(project, _)| Some(project.label.as_str()) != preferred)
+            .map(|(project, key)| (project.label.clone(), project.id, key.clone()))
+    }
+
     fn update(&mut self, project: Project, active: Option<&str>) {
         self.projects
             .retain(|p| p.label != project.label || p.id != project.id);
@@ -131,8 +158,10 @@ impl Dock {
                 folder && key.as_deref().is_none_or(|k| !Path::new(k).is_absolute())
             });
         }
+        let has_folder = project.has_folder();
         for (item, key) in &project.entries {
-            if item.folder || key.as_deref() == active {
+            let global = Project::is_global_entry(has_folder, item, key.as_deref());
+            if global && (item.folder || key.as_deref() == active || !has_folder) {
                 self.recent.retain(|r| r.path != item.path);
                 self.recent.push_front(item.clone());
             }
@@ -145,7 +174,11 @@ impl Dock {
         let mut opened = HashSet::new();
         let mut current = Vec::new();
         for p in &self.projects {
+            let has_folder = p.has_folder();
             for (item, key) in &p.entries {
+                if !Project::is_global_entry(has_folder, item, key.as_deref()) {
+                    continue;
+                }
                 if item.valid() {
                     opened.insert(&item.path);
                     current.push((
@@ -308,6 +341,43 @@ pub fn focus(window: &WebviewWindow) {
     let _ = window.set_focus();
 }
 
+fn entry_path(ws: &Workspace, id: u64, key: Option<&str>) -> Result<PathBuf, String> {
+    let Some(key) = key else {
+        return ws.directory(id);
+    };
+    let (root, relative) = ws.file_root(id, key)?;
+    let path = resolve(&root, &relative)?;
+    path.is_file().then_some(path).ok_or_else(|| "read".into())
+}
+
+/// Focus an exact, still-authorized tab or directory, without attaching the
+/// file to the requesting window. The caller supplies a canonical path.
+pub fn focus_opened(app: &AppHandle, path: &Path, preferred: Option<&str>) -> bool {
+    let Some((label, id, key)) = dock(app).opened(path, preferred) else {
+        return false;
+    };
+    let Some(target) = app.get_webview_window(&label) else {
+        return false;
+    };
+    // Recheck after releasing the Dock lock: a folder could have been closed
+    // or a relative tab key could now resolve to a different symlink target.
+    let current =
+        windows::workspace(&target, id).and_then(|ws| entry_path(&ws, id, key.as_deref()));
+    if current.as_deref() != Ok(path) {
+        return false;
+    }
+    focus(&target);
+    app.emit_to(
+        target.label(),
+        "dock-select",
+        serde_json::json!({"id": id, "path": key}),
+    )
+    .is_ok()
+}
+
+#[cfg(target_os = "macos")]
+pub use macos_dock::{reopen, set_idle};
+
 #[cfg(target_os = "macos")]
 mod macos_dock {
     use std::sync::OnceLock;
@@ -317,9 +387,10 @@ mod macos_dock {
         runtime::{AnyObject, Imp, Sel},
         sel,
     };
-    use objc2_app_kit::{NSApplication, NSMenu, NSMenuItem};
+    use objc2_app_kit::{NSApplication, NSApplicationTerminateReply, NSMenu, NSMenuItem};
     use objc2_foundation::{MainThreadMarker, NSLocale, NSString};
     use tauri::{AppHandle, Emitter, Manager, WebviewWindow};
+    use tauri_plugin_dialog::DialogExt;
 
     use super::{dock, focus, save, title, Action, Dock};
     use crate::{desktop, windows};
@@ -373,25 +444,17 @@ mod macos_dock {
             Action::Open("folder"),
         );
         let (opened, recent) = dock.lists();
-        for (heading, entries, history) in [
-            (if zh { "已打开" } else { "Open Items" }, opened, false),
-            (if zh { "最近打开" } else { "Open Recent" }, recent, true),
-        ] {
-            if entries.is_empty() && (!history || dock.recent.is_empty()) {
-                continue;
-            }
-            let group = NSMenuItem::new(mtm);
-            group.setTitle(&NSString::from_str(heading));
-            let submenu = NSMenu::new(mtm);
-            group.setSubmenu(Some(&submenu));
-            menu.addItem(&group);
-            for (index, (item, action)) in entries.iter().enumerate() {
-                if index > 0 && !item.folder && entries[index - 1].0.folder {
-                    submenu.addItem(&NSMenuItem::separatorItem(mtm));
+        // Direct top-level opened workspaces/documents (no nested submenu),
+        // separated cleanly from file actions and the Open Recent submenu.
+        if !opened.is_empty() {
+            menu.addItem(&NSMenuItem::separatorItem(mtm));
+            for (index, (item, action)) in opened.iter().take(10).enumerate() {
+                if index > 0 && !item.folder && opened[index - 1].0.folder {
+                    menu.addItem(&NSMenuItem::separatorItem(mtm));
                 }
-                let mut name = title(item, &entries);
+                let mut name = title(item, &opened);
                 if let Action::Select { label, .. } = action {
-                    if entries
+                    if opened
                         .iter()
                         .filter(|(i, _)| i.path == item.path)
                         .nth(1)
@@ -409,23 +472,41 @@ mod macos_dock {
                         }
                     }
                 }
+                add(&menu, &name, action.clone())
+                    .setToolTip(Some(&NSString::from_str(&item.path.to_string_lossy())));
+            }
+        }
+        if !recent.is_empty() || !dock.recent.is_empty() {
+            menu.addItem(&NSMenuItem::separatorItem(mtm));
+            let group = NSMenuItem::new(mtm);
+            group.setTitle(&NSString::from_str(if zh {
+                "最近打开"
+            } else {
+                "Open Recent"
+            }));
+            let submenu = NSMenu::new(mtm);
+            group.setSubmenu(Some(&submenu));
+            menu.addItem(&group);
+            for (index, (item, action)) in recent.iter().enumerate() {
+                if index > 0 && !item.folder && recent[index - 1].0.folder {
+                    submenu.addItem(&NSMenuItem::separatorItem(mtm));
+                }
+                let name = title(item, &recent);
                 add(&submenu, &name, action.clone())
                     .setToolTip(Some(&NSString::from_str(&item.path.to_string_lossy())));
             }
-            if history {
-                if !entries.is_empty() {
-                    submenu.addItem(&NSMenuItem::separatorItem(mtm));
-                }
-                add(
-                    &submenu,
-                    if zh {
-                        "清除最近记录"
-                    } else {
-                        "Clear Menu"
-                    },
-                    Action::Clear,
-                );
+            if !recent.is_empty() {
+                submenu.addItem(&NSMenuItem::separatorItem(mtm));
             }
+            add(
+                &submenu,
+                if zh {
+                    "清除最近记录"
+                } else {
+                    "Clear Menu"
+                },
+                Action::Clear,
+            );
         }
         dock.snapshot(actions);
         menu
@@ -450,6 +531,132 @@ mod macos_dock {
             .cloned()
     }
 
+    pub fn reopen(app: &AppHandle) {
+        if let Some(window) = target(app) {
+            focus(&window);
+        } else {
+            let _ = windows::create(app, None);
+        }
+    }
+
+    // Cmd+Q and Dock > Quit use NSApp.terminate directly, bypassing Tauri
+    // close events. Ask one edited window at a time, without a nested run loop.
+    extern "C-unwind" fn should_terminate(
+        _: &AnyObject,
+        _: Sel,
+        _: &NSApplication,
+    ) -> NSApplicationTerminateReply {
+        use std::sync::atomic::Ordering;
+        let Some(app) = APP.get() else {
+            return NSApplicationTerminateReply::TerminateNow;
+        };
+        let edited = app
+            .state::<windows::Windows>()
+            .snapshot()
+            .into_iter()
+            .filter(|(_, state)| state.edited.load(Ordering::Acquire))
+            .filter_map(|(label, state)| Some((app.get_webview_window(&label)?, state)))
+            .max_by_key(|(win, _)| win.is_focused().unwrap_or(false));
+        if let Some((window, state)) = edited {
+            state.quit_prompted.store(true, Ordering::Release);
+            focus(&window);
+            let _ = app.emit_to(window.label(), "quit-request", ());
+            return NSApplicationTerminateReply::TerminateCancel;
+        }
+        desktop::save_window(app);
+        NSApplicationTerminateReply::TerminateNow
+    }
+
+    // Only install native accelerators while there is no WebView. The
+    // workbench owns remappable shortcuts whenever a window exists.
+    pub fn set_idle(app: &AppHandle, idle: bool) {
+        use tauri::menu::{MenuItem, SubmenuBuilder};
+        let Some(menu) = app.menu() else { return };
+        if let Some(existing) = menu.get("idle-file") {
+            if !idle {
+                let _ = menu.remove(&existing);
+            }
+            return;
+        }
+        if !idle {
+            return;
+        }
+        let zh = dock(app).zh;
+        let mut file = SubmenuBuilder::with_id(app, "idle-file", if zh { "文件" } else { "File" });
+        for (id, title, key) in [
+            (
+                "idle-new",
+                if zh { "新建窗口" } else { "New Window" },
+                "Cmd+N",
+            ),
+            (
+                "idle-open",
+                if zh {
+                    "打开文件…"
+                } else {
+                    "Open File…"
+                },
+                "Cmd+O",
+            ),
+            (
+                "idle-folder",
+                if zh {
+                    "打开文件夹…"
+                } else {
+                    "Open Folder…"
+                },
+                "Cmd+Shift+O",
+            ),
+        ] {
+            if let Ok(item) = MenuItem::with_id(app, id, title, true, Some(key)) {
+                file = file.item(&item);
+            }
+        }
+        if let Ok(file) = file.build() {
+            let _ = menu.insert(&file, 1);
+        }
+    }
+
+    fn open(app: &AppHandle, mode: &str) {
+        if let Some(window) = target(app) {
+            focus(&window);
+            let _ = app.emit_to(
+                window.label(),
+                "dock-open",
+                serde_json::json!({"mode":mode}),
+            );
+            return;
+        }
+        // No parent or JS listener exists yet. Cancel must leave zero windows.
+        let dialog = app.dialog().file();
+        let app = app.clone();
+        let picked = move |files: Option<Vec<tauri_plugin_dialog::FilePath>>| {
+            let paths: Vec<_> = files
+                .into_iter()
+                .flatten()
+                .filter_map(|path| path.into_path().ok())
+                .collect();
+            if paths.is_empty() {
+                return;
+            }
+            let handle = app.clone();
+            let _ = app.run_on_main_thread(move || {
+                let _ = windows::create(
+                    &handle,
+                    Some(desktop::Request {
+                        paths,
+                        position: None,
+                    }),
+                );
+            });
+        };
+        if mode == "file" {
+            dialog.pick_files(picked);
+        } else {
+            dialog.pick_folder(move |folder| picked(folder.map(|p| vec![p])));
+        }
+    }
+
     extern "C-unwind" fn dock_action(_: &AnyObject, _: Sel, item: &NSMenuItem) {
         let Some(app) = APP.get() else { return };
         let action = dock(app).action(item.tag());
@@ -457,16 +664,7 @@ mod macos_dock {
             Some(Action::New) => {
                 let _ = windows::create(app, None);
             }
-            Some(Action::Open(mode)) => {
-                if let Some(window) = target(app) {
-                    focus(&window);
-                    let _ = app.emit_to(
-                        window.label(),
-                        "dock-open",
-                        serde_json::json!({"mode":mode}),
-                    );
-                }
-            }
+            Some(Action::Open(mode)) => open(app, mode),
             Some(Action::Select { label, id, key }) => {
                 if let Some(window) = app.get_webview_window(&label) {
                     if windows::workspace(&window, id).is_err() {
@@ -481,15 +679,17 @@ mod macos_dock {
                 }
             }
             Some(Action::Recent(item)) if item.valid() && dock(app).recent.contains(&item) => {
-                let paths = vec![item.path];
                 if let Some(window) = target(app) {
+                    if super::focus_opened(app, &item.path, Some(window.label())) {
+                        return;
+                    }
                     focus(&window);
-                    desktop::receive(app, window.label(), paths, None);
+                    desktop::receive(app, window.label(), vec![item.path], None);
                 } else {
                     let _ = windows::create(
                         app,
                         Some(desktop::Request {
-                            paths,
+                            paths: vec![item.path],
                             position: None,
                         }),
                     );
@@ -505,6 +705,12 @@ mod macos_dock {
     }
 
     pub fn install_menu(app: &AppHandle) {
+        app.on_menu_event(|app, event| match event.id().as_ref() {
+            "idle-new" => reopen(app),
+            "idle-open" => open(app, "file"),
+            "idle-folder" => open(app, "folder"),
+            _ => {}
+        });
         let Some(mtm) = MainThreadMarker::new() else {
             return;
         };
@@ -524,8 +730,22 @@ mod macos_dock {
         }
         // SAFETY: these are the exact AppKit delegate/menu action ABIs. Add only
         // missing selectors, retaining Tao's own delegate and all of its methods.
+        let quit = sel!(applicationShouldTerminate:);
+        let install_quit = class.instance_method(quit).is_none();
         unsafe {
             let class = std::ptr::from_ref(class).cast_mut();
+            if install_quit {
+                let quit_handler = std::mem::transmute::<
+                    extern "C-unwind" fn(
+                        &AnyObject,
+                        Sel,
+                        &NSApplication,
+                    ) -> NSApplicationTerminateReply,
+                    Imp,
+                >(should_terminate);
+                // NSApplicationTerminateReply is NSUInteger on 64-bit macOS.
+                objc2::ffi::class_addMethod(class, quit, quit_handler, c"Q@:@".as_ptr());
+            }
             let handler = std::mem::transmute::<
                 extern "C-unwind" fn(&AnyObject, Sel, &NSMenuItem),
                 Imp,
@@ -624,13 +844,7 @@ pub async fn history_activate(
             let target = app.get_webview_window(&label).ok_or("workspace")?;
             let ws = windows::workspace(&target, id)?;
             if request.separate {
-                let item = match request.key {
-                    Some(key) => {
-                        let (root, relative) = ws.file_root(id, &key)?;
-                        resolve(&root, &relative)?
-                    }
-                    None => ws.directory(id)?,
-                };
+                let item = entry_path(&ws, id, request.key.as_deref())?;
                 return tauri::async_runtime::spawn_blocking(move || {
                     windows::launch(
                         &window,
@@ -681,12 +895,24 @@ pub async fn history_activate(
                 })
                 .await
                 .map_err(|_| "openError")??;
-            } else {
+            } else if !focus_opened(window.app_handle(), &item.path, Some(window.label())) {
                 desktop::receive(window.app_handle(), window.label(), vec![item.path], None);
             }
             Ok(())
         }
         _ => Err("read".into()),
+    }
+}
+
+#[tauri::command]
+pub fn history_remove(window: WebviewWindow, path: String) {
+    let app = window.app_handle();
+    let mut state = dock(app);
+    let target = Path::new(&path);
+    let before = state.recent.len();
+    state.recent.retain(|item| item.path != target);
+    if state.recent.len() != before {
+        save(app, &state.recent);
     }
 }
 
@@ -724,22 +950,65 @@ mod tests {
             dock.update(project, Some("note.md"));
         }
         assert_eq!(dock.projects.len(), 3);
-        assert_eq!(dock.recent.len(), 6);
+        // Only folder workspaces (not internal relative files) populate global recent & lists.
+        assert_eq!(dock.recent.len(), 3);
         let (open, recent) = dock.lists();
-        assert_eq!(open.len(), 9);
+        assert_eq!(open.len(), 3);
         assert!(recent.is_empty());
-        assert_ne!(title(open[3].0, &open), title(open[5].0, &open));
         let id = dock.projects[1].id;
         assert!(
-            matches!(&open[5].1, Action::Select { id:x, label, key: Some(k) } if *x == id && label == "main" && k == "note.md")
+            matches!(&open[1].1, Action::Select { id:x, label, key: None } if *x == id && label == "main")
+        );
+        // Exact tab focus still knows about relative open file tabs inside a folder.
+        assert_eq!(
+            dock.opened(&root.join("b/note.md"), Some("main")),
+            Some(("main".into(), id, Some("note.md".into())))
         );
         dock.snapshot(open.into_iter().map(|(_, action)| action).collect());
-        let tag = dock.first_tag + 5;
+        let tag = dock.first_tag + 1;
         dock.projects.remove(0);
         assert!(matches!(dock.action(tag), Some(Action::Select { id:x, .. }) if x == id));
-        assert_eq!(dock.lists().1.len(), 2);
+        assert_eq!(dock.lists().1.len(), 1);
         dock.snapshot(vec![Action::Clear]);
         assert!(dock.action(tag).is_none());
+    }
+
+    #[test]
+    fn exact_open_prefers_requested_window_then_latest_and_keeps_original_tab_key() {
+        let tmp = tempfile::tempdir().unwrap();
+        let root = tmp.path().canonicalize().unwrap();
+        let sub = root.join("sub");
+        fs::create_dir(&sub).unwrap();
+        let file = sub.join("note.md");
+        fs::write(&file, "text").unwrap();
+        let mut dock = Dock::default();
+        let add = |dock: &mut Dock, label: &str, dir: &Path| {
+            let ws = Workspace::default();
+            let id = ws.select(dir.to_owned()).unwrap().id;
+            let key = ws.attach(id, file.clone(), |_| {}).unwrap();
+            dock.update(
+                Project::collect(&ws, label, id, vec![key.clone()], Some(&key)),
+                Some(&key),
+            );
+            (label.to_owned(), id, Some(key))
+        };
+        let parent = add(&mut dock, "main", &root);
+        let child = add(&mut dock, "viewer-1", &sub);
+        assert_eq!(parent.2.as_deref(), Some("sub/note.md"));
+        assert_eq!(child.2.as_deref(), Some("note.md"));
+        assert_eq!(dock.opened(&file, Some("main")), Some(parent.clone()));
+        assert_eq!(dock.opened(&file, None), Some(child.clone()));
+        assert_eq!(
+            dock.opened(&sub, Some("main")),
+            Some((child.0, child.1, None))
+        );
+        assert_eq!(dock.opened(&root.join("note.md"), None), None);
+        let external = root.join("elsewhere");
+        fs::create_dir(&external).unwrap();
+        let other = add(&mut dock, "viewer-2", &external);
+        assert_eq!(other.2.as_deref(), file.to_str());
+        assert_eq!(dock.opened(&file, Some("other")), Some(other));
+        assert_eq!(dock.opened(&file, Some("main")), Some(parent));
     }
 
     #[test]
@@ -748,19 +1017,42 @@ mod tests {
         let root = tmp.path().canonicalize().unwrap();
         let mut dock = Dock::default();
         for id in 1..=4 {
-            let path = root.join(id.to_string());
-            fs::create_dir(&path).unwrap();
-            fs::write(path.join("file"), "x").unwrap();
-            let ws = Workspace::default();
-            let id = ws.select(path).unwrap().id;
+            let folder = root.join(format!("dir-{id}"));
+            fs::create_dir(&folder).unwrap();
+            let inside = folder.join("inner.rs");
+            fs::write(&inside, "fn main() {}").unwrap();
+            let standalone = root.join(format!("doc-{id}.md"));
+            fs::write(&standalone, "x").unwrap();
+            let ws_dir = Workspace::default();
+            let dir_id = ws_dir.select(folder).unwrap().id;
+            // Relative files inside folders must stay searchable via opened(),
+            // without polluting global open/recent lists.
             dock.update(
-                Project::collect(&ws, "main", id, vec!["file".into()], Some("file")),
-                Some("file"),
+                Project::collect(
+                    &ws_dir,
+                    "main",
+                    dir_id,
+                    vec!["inner.rs".into()],
+                    Some("inner.rs"),
+                ),
+                Some("inner.rs"),
+            );
+            assert_eq!(
+                dock.opened(&inside, Some("main")),
+                Some(("main".into(), dir_id, Some("inner.rs".into())))
+            );
+            let ws_file = Workspace::default();
+            let file_id = ws_file.select(standalone).unwrap().id;
+            let name = format!("doc-{id}.md");
+            let doc_win = format!("viewer-{id}");
+            dock.update(
+                Project::collect(&ws_file, &doc_win, file_id, vec![name.clone()], Some(&name)),
+                Some(&name),
             );
         }
-        dock.projects.truncate(2);
+        dock.projects.truncate(4);
         let (open, recent) = dock.lists();
-        for entries in [open, recent] {
+        for entries in [&open, &recent] {
             assert_eq!(
                 entries
                     .iter()
@@ -768,7 +1060,19 @@ mod tests {
                     .collect::<Vec<_>>(),
                 [true, true, false, false]
             );
+            assert!(!entries
+                .iter()
+                .any(|(item, _)| item.name() == Path::new("inner.rs")));
         }
+        // Removing a single recent entry leaves the rest intact.
+        let drop_path = recent[0].0.path.clone();
+        dock.recent.retain(|item| item.path != drop_path);
+        assert_eq!(dock.lists().1.len(), 3);
+        assert!(!dock
+            .lists()
+            .1
+            .iter()
+            .any(|(item, _)| item.path == drop_path));
     }
 
     #[test]
@@ -827,19 +1131,19 @@ mod tests {
             active,
         );
         assert_eq!(dock.lists().0.len(), 2);
-        assert_eq!(dock.recent.len(), 1);
+        assert_eq!(dock.recent.len(), 2);
         assert_eq!(dock.projects[0].entries[1].1.as_ref(), Some(&key));
         fs::remove_file(&file).unwrap();
         assert_eq!(dock.lists().0.len(), 1);
         dock.projects.clear();
-        assert!(dock.lists().1.is_empty());
+        assert_eq!(dock.lists().1.len(), 1);
         fs::create_dir(&file).unwrap();
-        assert!(!dock.recent[0].valid());
+        assert!(!dock.recent.iter().find(|r| r.path == file).unwrap().valid());
         #[cfg(unix)]
         {
             fs::remove_dir(&file).unwrap();
-            std::os::unix::fs::symlink(external, file).unwrap();
-            assert!(!dock.recent[0].valid());
+            std::os::unix::fs::symlink(&external, &file).unwrap();
+            assert!(!dock.recent.iter().find(|r| r.path == file).unwrap().valid());
         }
     }
 
@@ -888,15 +1192,16 @@ mod tests {
             Project::collect(&ws_b, "viewer-1", id_b, vec!["b.ts".into()], Some("b.ts")),
             Some("b.ts"),
         );
-        // Close viewer-1 so beta & b.ts move from opened -> recent.
+        // Close viewer-1 so beta moves from opened -> recent without internal source files.
         dock.projects.retain(|p| p.label != "viewer-1");
         let snap = dock.snapshot_entries("main");
-        assert_eq!(snap.opened.len(), 2);
-        assert!(snap.opened.iter().all(|e| e.current_window));
-        assert!(snap.opened[0].folder && snap.opened[0].name == "alpha");
-        assert!(!snap.opened[1].folder && snap.opened[1].name == "a.ts");
-        assert_eq!(snap.recent.len(), 2);
+        assert_eq!(snap.opened.len(), 1);
+        assert!(
+            snap.opened[0].current_window
+                && snap.opened[0].folder
+                && snap.opened[0].name == "alpha"
+        );
+        assert_eq!(snap.recent.len(), 1);
         assert!(snap.recent[0].folder && snap.recent[0].name == "beta");
-        assert!(!snap.recent[1].folder && snap.recent[1].name == "b.ts");
     }
 }

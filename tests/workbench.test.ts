@@ -7,7 +7,7 @@ import { READABLE_LIGHT_THEME_NAME } from "../apps/web/src/lib/readableSyntaxThe
 import { T3_PIERRE_ICONS } from "../apps/web/src/pierre-icons.ts";
 import { affects, all, directories, Updates } from "../apps/web/src/jance/core/updates.ts";
 import { remember, restore } from "../apps/web/src/jance/core/session.ts";
-import { addExternalTab, routeExternalOpen, windowDocuments, withWindowDocuments, type WindowModel } from "../apps/web/src/jance/core/workspace.ts";
+import { addExternalTab, reduceWorkspace, routeExternalOpen, windowDocuments, withWindowDocuments, type WindowModel } from "../apps/web/src/jance/core/workspace.ts";
 
 test("review is a non-closable first tab only in Git panes, including split and merge", () => {
   let state = reduce(initial, { type:"open", path:"main.rs" });
@@ -49,26 +49,50 @@ test("external documents survive folder switches without leaking folder tabs or 
   doc.page.position.top = 321;
   let two = reduce(initial, { type:"open", path:"two.ts" });
   two = reduce(two, { type:"open", path:"other.ts" });
-  two = withWindowDocuments(two, windowDocuments(project, one));
+  const second = { ...project, id:2, root:"/two" };
+  two = withWindowDocuments(two, windowDocuments(project, one), second);
   assert.deepEqual(two.tabs.map(tab => tab.page.path), ["two.ts","other.ts","/tmp/note.md"]);
   assert.equal(activeTab(two).page.path, "other.ts");
   assert.equal(new Set(two.tabs.map(tab => tab.id)).size,3);
   const shared = two.tabs.at(-1)!;
   assert.equal(shared.page.position.top,321);
   shared.page.position.top = 654;
-  one = withWindowDocuments(one, windowDocuments(project, two));
+  one = withWindowDocuments(one, windowDocuments(second, two), project);
   assert.equal(activeTab(one).page.position.top,654);
   two = reduce(two, { type:"close", id:shared.id });
-  one = withWindowDocuments(one, windowDocuments(project, two));
+  one = withWindowDocuments(one, windowDocuments(second, two), project);
   assert.deepEqual(one.tabs.map(tab => tab.page.path),["one.rs"]);
 });
 
 test("a standalone document adopts its real path when a folder joins its window", () => {
   const project = { id:1, name:"note.md", root:"/tmp/note.md", file:true, vscode:false, updates:new Updates(), openExtensions:[] };
   const single = reduce(initial, { type:"open", path:project.name });
-  const session = withWindowDocuments(initial,windowDocuments(project,single));
+  const session = withWindowDocuments(initial,windowDocuments(project,single), { ...project, root:"/work", file:false });
   assert.equal(activeTab(session).page.path,project.root);
   assert.equal(activeTab(single).page.path,project.name);
+});
+
+test("a standalone file and its folder tab coalesce per pane without merging a Git diff", () => {
+  const project = { id:1, name:"repo", root:"/repo", file:false, vscode:false, updates:new Updates(), openExtensions:[] };
+  const doc = reduce(initial, { type:"open", path:"/repo/notes/例.md" }).tabs[0];
+  doc.page.position.top = 123;
+  const path = "notes/例.md";
+  let folder = reduce(initial, { type:"open", path, staged:false });
+  folder = reduce(folder, { type:"open", path });
+  folder = reduce(folder, { type:"pin", id:2 });
+  folder = withWindowDocuments(folder, [doc], project);
+  assert.equal(folder.tabs.length, 2);
+  assert.equal(activeTab(folder).id, 2);
+  assert.equal(activeTab(folder).page.position.top, 123);
+  assert.ok(activeTab(folder).pinned);
+  folder = reduceWorkspace(folder, { type:"open", path, preview:true }, project);
+  assert.equal(folder.tabs.length, 2);
+  folder = reduceWorkspace(folder, { type:"open", path, destination:{ group:1 } }, project);
+  assert.equal(folder.tabs.length, 3);
+  assert.equal(activeTab(folder).page.path, doc.page.path);
+  folder = reduceWorkspace(folder, { type:"open", path, staged:false, destination:{ group:0 } }, project);
+  assert.equal(activeTab(folder).kind, "diff");
+  assert.equal(folder.tabs.length, 3);
 });
 
 test("external OS opens route into an existing workspace or standalone document window", () => {
@@ -110,6 +134,30 @@ test("commit, branch and unstaged diffs keep independent tab identities", () => 
   assert.equal(state.tabs.length, 3);
   state = reduce(state, { type:"close", id:2 });
   assert.equal(activeTab(reduce(state,{type:"restore"}))?.id,2);
+});
+
+test("session writes deduplicate per root, retry failures and see in-place scroll updates", () => {
+  const old = Object.getOwnPropertyDescriptor(globalThis, "localStorage");
+  let writes = 0;
+  Object.defineProperty(globalThis, "localStorage", { configurable:true, value:{
+    setItem() { if (++writes === 1) throw new Error("full"); },
+  } });
+  try {
+    const session = reduce(initial, { type:"open", path:"code.ts" });
+    const view = { session, sidebar:true };
+    remember("/one", view);
+    remember("/one", view);
+    remember("/two", view);
+    remember("/one", view);
+    assert.equal(writes, 3);
+    session.tabs[0].page.position.top = 420;
+    remember("/one", view);
+    remember("/one", view);
+    assert.equal(writes, 4);
+  } finally {
+    if (old) Object.defineProperty(globalThis, "localStorage", old);
+    else Reflect.deleteProperty(globalThis, "localStorage");
+  }
 });
 
 test("saved views restore splits, pins and positions by workspace, not by project name", () => {

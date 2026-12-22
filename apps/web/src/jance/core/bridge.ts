@@ -1,11 +1,18 @@
 import { Channel, invoke } from "@tauri-apps/api/core";
-import { Updates, type Batch } from "./updates";
-import { isExternal, type Comparison } from "./tabs";
+import { Updates, type Batch } from "./updates.ts";
+import { isExternal, type Comparison } from "./tabs.ts";
 import type { ExternalFileOpenMode } from "./workspace";
 export type { ExternalFileOpenMode } from "./workspace";
 
 export type Project = { id: number; name: string; root: string; file: boolean; vscode: boolean; updates: Updates; openExtensions: string[] };
-export type Preview = { text: string; nextOffset: number | null; size: number; plain: boolean };
+export type FileVersion = {
+  revision: string; size: number;
+  encoding: "utf-8" | "utf-8-bom" | "utf-16le" | "utf-16be";
+  eol: "lf" | "crlf" | "mixed" | "none";
+};
+export type Preview = FileVersion & {
+  text: string; nextOffset: number | null; plain: boolean; readonly: boolean; editable: boolean;
+};
 export type Change = { path: string; status: string; staged: boolean };
 export type DiffFile = Change & {
   additions: number;
@@ -15,7 +22,7 @@ export type DiffFile = Change & {
 };
 
 type Opened = { project: Omit<Project, "updates"> | null; paths: string[]; position: [number, number] | null; skipped: boolean; more: boolean };
-export async function chooseProject(previous: Project | undefined, file: boolean, source?: "startup" | "incoming", separate = false) {
+export async function chooseProject(previous: Project | undefined, file: boolean, source?: "startup" | "incoming" | "current", separate = false) {
   let updates = new Updates();
   const channel = new Channel<Batch>(batch => {
     if (!document.hidden) updates.publish(batch);
@@ -27,6 +34,7 @@ export async function chooseProject(previous: Project | undefined, file: boolean
   return project && { ...result, project };
 }
 export const closeProject = (id: number) => invoke("close_project", { id });
+export const windowEdited = (edited: boolean, resumeQuit = false) => invoke("window_edited", { edited, resumeQuit });
 export const updateDock = (id: number, paths: string[], active: string | null, zh: boolean) =>
   invoke("update_dock", { id, paths, active, zh });
 export type HistoryEntry = {
@@ -49,6 +57,7 @@ export const historyActivate = (request: {
   separate?: boolean;
 }) => invoke("history_activate", { request });
 export const historyClear = () => invoke("history_clear");
+export const historyRemove = (path: string) => invoke("history_remove", { path });
 export type MediaSource = { token: string; revision: string };
 export const openMedia = (id: number, path: string) => invoke<MediaSource>("open_media", { id, path });
 export const closeMedia = (id: number, token: string) => invoke("close_media", { id, token });
@@ -66,11 +75,14 @@ export const readDocument = (id: number, path: string, revision: string, offset:
 export const readImage = (id: number, path: string) => invoke<ArrayBuffer>("read_image", { id, path });
 export const listDirectory = (id: number, directory: string) => invoke<string[]>("list_directory", { id, directory });
 export const readFile = (id: number, path: string, offset = 0) => invoke<Preview>("read_file", { id, path, offset });
+export const writeFile = (id: number, path: string, text: string, expectedRevision: string,
+  encoding: FileVersion["encoding"], eol: FileVersion["eol"]) =>
+  invoke<FileVersion>("write_file", { id, path, text, expectedRevision, encoding, eol });
 export type History = { branch: string; branches: string[]; commits: { id: string; subject: string; author:string; time:number }[] };
 export type CheckoutInfo = { branch:string; head:string; branches:string[]; atRoot:boolean;
   worktrees: { path:string; branch:string; current:boolean }[] };
 export const currentBranch = (id:number) => invoke<string>("current_branch", { id });
-export type GitAction = "stage" | "unstage" | "commit" | "fetch" | "pull" | "push";
+export type GitAction = "stage" | "unstage" | "discard" | "commit" | "commit_and_push" | "fetch" | "pull" | "push";
 export type ActionInfo = { branch:string; token:string; atRoot:boolean; upstream:string; ahead:number; behind:number; operation:string };
 export const gitActionInfo = (id:number) => invoke<ActionInfo>("git_action_info", { id });
 export const gitAction = (id:number, expected:string, op:GitAction, paths:string[], message:string) =>

@@ -1,28 +1,29 @@
 import { Component, lazy, Suspense, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import type { CodeViewHandle } from "@pierre/diffs/react";
 import { X, ChevronLeft, ChevronRight } from "lucide-react";
-import { gitPatch, readFile, readImage, type Preview, type Project } from "../core/bridge";
-import { errorMessage, useMessages } from "../core/i18n";
-import { FileToolbar, type FileTools } from "../shell/FileToolbar";
+import { absolutePath, gitPatch, readFile, readImage, type Preview, type Project } from "../core/bridge";
+import { dismissSaveError, getDraft, openDraft, revertDraft, saveDraft, useDraft } from "../core/drafts";
+import { errorMessage, saveErrorMessage, useMessages } from "../core/i18n";
+import type { EditorHandle } from "./EditableSourceView";
+import { FileToolbar, type FileTools } from "./FileToolbar";
 import { matchShortcut } from "../core/shortcuts";
 import type { Comparison, Page } from "../core/tabs";
 import { affects } from "../core/updates";
-import { isDocumentKind, previewKind, type PreviewKind } from "./filePreviewMode";
+import { findCell, hasSource, isDocumentKind, previewKind, safeDiagram, type PreviewKind } from "./filePreviewMode";
 import { ExternalPreview } from "./ExternalPreview";
-import { PreviewImageContent } from "./PreviewImageContent";
-import { findCell } from "./tableFind";
-import { safeDiagram } from "./mermaidSource";
 
 const MediaPreview = lazy(() => import("./MediaPreview"));
 const DelimitedTablePreview = lazy(() => import("~/components/files/DelimitedTablePreview"));
 const MermaidViewer = lazy(() => import("~/components/files/MermaidViewer"));
 const DocumentPreview = lazy(() => import("./DocumentPreview"));
 const ReadOnlySourcePreview = lazy(() => import("~/components/files/ReadOnlySourcePreview"));
+const EditableSourceView = lazy(() => import("./EditableSourceView"));
 const SingleDiffPanel = lazy(() => import("../git/SingleDiffPanel"));
 const JsonPreview = lazy(() => import("./JsonPreview"));
 const MarkdownPreview = lazy(() => import("./MarkdownPreview"));
 
-type Data = Preview | ArrayBuffer | { patch: string; version: number };
+type Data = Pick<Preview, "plain" | "text" | "nextOffset"> | ArrayBuffer | { patch: string; version: number };
+type DiskData = Preview | Exclude<Data, { text: string }>;
 type Props = FileTools & { project: Project; page: Page; current: boolean; staged?: boolean; scope?: Comparison };
 
 class PreviewBoundary extends Component<{ children: ReactNode; fallback: ReactNode; text?: string }> {
@@ -55,7 +56,7 @@ function Surface({ page, children, mode, zoom, viewer, diff, pendingFind }: {
 }) {
   const container = useRef<HTMLDivElement>(null);
   useLayoutEffect(() => {
-    const el = container.current?.querySelector<HTMLElement>(".diff-render-surface, .scroll-view");
+    const el = container.current?.querySelector<HTMLElement>(".file-preview-virtualizer, .diff-render-surface, .scroll-view");
     if (!el) return;
     const view = (viewer.current ?? diff.current)?.getInstance();
     if (page.position.top && !page.jump) {
@@ -65,7 +66,7 @@ function Surface({ page, children, mode, zoom, viewer, diff, pendingFind }: {
       } else el.scrollTop = page.position.top;
     }
     const save = () => { page.position.top = view?.getScrollTop() ?? el.scrollTop; };
-    el.addEventListener("scroll", save);
+    el.addEventListener("scroll", save, { passive: true });
     return () => el.removeEventListener("scroll", save);
   }, [page, mode, viewer, diff]);
   useEffect(() => {
@@ -101,9 +102,16 @@ export default function FilePreviewPanel(props: Props) {
 function SourcePanel({ project, page, current, staged, scope, kind, navigate }: Props & { kind: PreviewKind }) {
   const { id, updates } = project;
   const t = useMessages();
-  const [data, setData] = useState<Data>();
+  const [disk, setData] = useState<DiskData>();
   const [error, setError] = useState<unknown>();
   const { path, position } = page;
+  const key = staged === undefined && hasSource(path) ? absolutePath(project, path) : "";
+  const draft = useDraft(key);
+  const [editing, setEditing] = useState(false);
+  const editor = useRef<EditorHandle>(null);
+  const editable = !!(!error && draft && disk && "text" in disk && disk.editable);
+  const data: Data | undefined = draft && (editable || draft.dirty)
+    ? { text:draft.text, plain:false, nextOffset:null } : disk;
   const [offset, setOffset] = useState(() => position.pages.at(-1)!);
   const [refresh, setRefresh] = useState(0);
   const [source, setSource] = useState(page.source ?? kind === "json");
@@ -129,6 +137,19 @@ function SourcePanel({ project, page, current, staged, scope, kind, navigate }: 
   }, [page]);
 
   function command(name: string) {
+    if (name === "edit" && editable) {
+      setPrompt(undefined);
+      setEditing(!editing);
+      return;
+    }
+    if (name === "save" && draft) {
+      void saveDraft(key);
+      return;
+    }
+    if (name === "discard" && draft) {
+      revertDraft(key);
+      return;
+    }
     if (["larger","smaller","reset"].includes(name)) {
       const next = name === "reset" ? 100 : Math.max(70, Math.min(220, zoom + (name === "larger" ? 10 : -10)));
       localStorage.setItem("zoom", String(next));
@@ -139,11 +160,17 @@ function SourcePanel({ project, page, current, staged, scope, kind, navigate }: 
       localStorage.setItem("wrap", wrap ? "0" : "1");
       setWrap(!wrap);
     } else if (name === "toggleMode" && canToggle && data && "text" in data && !data.plain) {
-      page.source = !source;
+      page.source = editing ? false : !source;
       position.top = 0;
-      setSource(!source);
+      setEditing(false);
+      setSource(page.source);
       setPrompt(undefined);
     } else if (name === "find" || name === "goLine") {
+      if (editing && editor.current) {
+        if (name === "find") editor.current.find();
+        else { setQuery(""); setPrompt(name); }
+        return;
+      }
       const handle = viewer.current ?? diff.current;
       if (name === "find" && handle) { handle.openSearch(); return; }
       if (!data || !("text" in data)) return;
@@ -164,7 +191,12 @@ function SourcePanel({ project, page, current, staged, scope, kind, navigate }: 
   useEffect(() => {
     const keydown = (e: KeyboardEvent) => {
       if (!current) return;
-      const name = matchShortcut(e, "reader");
+      if (e.key === "Escape" && editing && !draft?.dirty && !draft?.saving && !e.defaultPrevented && !e.isComposing &&
+          e.keyCode !== 229 && !prompt && !document.querySelector("dialog[open], [role=menu], [role=dialog]")) {
+        setEditing(false);
+        return;
+      }
+      const name = matchShortcut(e, "reader") ?? matchShortcut(e, "editor");
       if (!name) return;
       e.preventDefault();
       command(name);
@@ -172,7 +204,7 @@ function SourcePanel({ project, page, current, staged, scope, kind, navigate }: 
 
     window.addEventListener("keydown", keydown);
     return () => { window.removeEventListener("keydown",keydown); };
-  }, [data, page, position, zoom, wrap, source, svg, json, kind, current]);
+  }, [disk, page, position, zoom, wrap, source, svg, json, kind, current, draft, editing, prompt]);
 
   useEffect(() => updates.subscribe(batch => {
     if (affects(batch, path, staged)) setRefresh(value => value + 1);
@@ -180,11 +212,21 @@ function SourcePanel({ project, page, current, staged, scope, kind, navigate }: 
 
   useEffect(() => {
     let active = true;
+    const savedRevision = getDraft(key)?.lastSavedRevision;
     // Pierre compares item versions. Update it only when the new patch has arrived.
     const result = staged !== undefined ? gitPatch(id, path, staged, scope).then(patch => ({ patch, version: refresh }))
       : kind === "image" ? readImage(id, path) : readFile(id, path, offset);
     result.then(value => {
       if (active) {
+        if (key && "text" in value) {
+          // An outstanding read can complete after the atomic replace.
+          if (savedRevision !== getDraft(key)?.lastSavedRevision) {
+            setRefresh(value => value + 1);
+            return;
+          }
+          if (value.editable) openDraft(project, path, value);
+          else setEditing(false);
+        }
         setError(undefined);
         setData(old => old && "patch" in old && "patch" in value && old.patch === value.patch ? old : value);
       }
@@ -194,10 +236,13 @@ function SourcePanel({ project, page, current, staged, scope, kind, navigate }: 
         position.pages = [0];
         position.top = 0;
         setOffset(0);
-      } else setError(reason);
+      } else {
+        setEditing(false);
+        setError(reason);
+      }
     });
     return () => { active = false; };
-  }, [id, path, offset, staged, refresh, position, scope, kind]);
+  }, [id, path, offset, staged, refresh, position, scope, kind, key, project]);
 
   function turn(next: number | null) {
     if (next === null) position.pages.pop();
@@ -208,12 +253,13 @@ function SourcePanel({ project, page, current, staged, scope, kind, navigate }: 
   }
 
   const message = (text: string) => <div className="message">{text}</div>;
-  const preview = !error && data && "text" in data ? data : undefined;
+  const preview = (!error || draft?.dirty) && data && "text" in data ? data : undefined;
   const toolbar = <FileToolbar project={project} path={path} navigate={navigate}
     text={preview?.text} pageOnly={!!offset || !!preview?.nextOffset} command={command}
-    source={preview && canToggle && !preview.plain && preview.text ? source : undefined}
-    wrap={preview && (source || !canToggle || preview.plain) ? wrap : undefined} />;
-  if (error) return <>{toolbar}{staged === undefined
+    editing={editable ? editing : undefined} dirty={draft?.dirty} saving={draft?.saving}
+    source={preview && canToggle && !preview.plain && preview.text ? editing || source : undefined}
+    wrap={preview && (editing || source || !canToggle || preview.plain) ? wrap : undefined} />;
+  if (error && !draft?.dirty) return <>{toolbar}{staged === undefined
     ? <ExternalPreview project={project} path={path} message={errorMessage(t, error)} />
     : message(errorMessage(t, error))}</>;
   if (data === undefined) return <>{toolbar}{message(t("loading"))}</>;
@@ -221,6 +267,8 @@ function SourcePanel({ project, page, current, staged, scope, kind, navigate }: 
   function render(value: Data) {
     if ("patch" in value) return <SingleDiffPanel viewerRef={diff} scope={scope} {...value} staged={!!staged} />;
     if (value instanceof ArrayBuffer) return <PreviewImageContent fallback={fallback} name={path} data={value} />;
+    if (editing && editable && draft) return <EditableSourceView ref={editor} draft={draft} page={page}
+      wrap={wrap} finish={() => setEditing(false)} />;
     if (!value.text) return message(t("emptyFile"));
     if (value.plain) return <>
       <div className="notice">
@@ -247,7 +295,8 @@ function SourcePanel({ project, page, current, staged, scope, kind, navigate }: 
       if (!query || !("text" in data)) return;
       if (prompt === "goLine") {
         const lineNumber = Math.max(1, Math.min(Number(query), data.text.split("\n").length));
-        if (holder.current) goToLine(holder.current, viewer.current, lineNumber);
+        if (editor.current) editor.current.goLine(lineNumber);
+        else if (holder.current) goToLine(holder.current, viewer.current, lineNumber);
         setPrompt(undefined);
       } else {
         const previous = e.nativeEvent instanceof SubmitEvent && e.nativeEvent.submitter?.getAttribute("value") === "prev";
@@ -258,8 +307,9 @@ function SourcePanel({ project, page, current, staged, scope, kind, navigate }: 
     }}>
       <input autoFocus aria-label={t(prompt)} type={prompt === "goLine" ? "number" : "text"} min="1" placeholder={t(prompt)}
         value={query} onChange={e => setQuery(e.target.value)} onKeyDown={e => {
-          if (e.key === "Escape") closePrompt();
-          if (prompt === "find" && e.key === "Enter" && e.shiftKey && !e.nativeEvent.isComposing) {
+          if (e.nativeEvent.isComposing || e.keyCode === 229) return;
+          if (e.key === "Escape") { e.preventDefault(); closePrompt(); }
+          if (prompt === "find" && e.key === "Enter" && e.shiftKey) {
             e.preventDefault();
             e.currentTarget.form?.querySelector<HTMLButtonElement>("button[value=prev]")?.click();
           }
@@ -268,15 +318,43 @@ function SourcePanel({ project, page, current, staged, scope, kind, navigate }: 
       {prompt === "find" && <button value="prev" title={t("prev")}><ChevronLeft /></button>}
       <button type="button" title={t("close")} onClick={closePrompt}><X /></button>
     </form>}
-    <PreviewBoundary key={String(source)} text={"text" in data ? data.text : undefined} fallback={table && !source ? message(t("tableError")) : fallback}>
+    <PreviewBoundary key={editing ? "edit" : String(source)} text={"text" in data ? data.text : undefined} fallback={table && !source ? message(t("tableError")) : fallback}>
       <Suspense fallback={message(t("loading"))}>
         <Surface page={page} zoom={zoom} viewer={viewer} diff={diff} pendingFind={pendingFind}
-          mode={"text" in data ? data.plain ? "plain" : data.text ? source ? "source" : kind : "empty" : "viewer"}>
+          mode={editing ? "edit" : "text" in data ? data.plain ? "plain" : data.text ? source ? "source" : kind : "empty" : "viewer"}>
+          {!!error && draft?.dirty && <div className="notice" role="status">{errorMessage(t, error)}</div>}
+          {editable && draft?.conflict && <div className="notice" role="status">
+            {t("diskChanged")}
+            <button disabled={draft.saving} onClick={() => revertDraft(key)}>{t("reload")}</button>
+            <button className="notice-primary" disabled={draft.saving} onClick={() => void saveDraft(key, draft.conflict?.revision)}>{t("overwrite")}</button>
+          </div>}
+          {draft?.saveError && <div className="notice" role="status">
+            {saveErrorMessage(t, draft.saveError)}
+            <button aria-label={t("dismiss")} onClick={() => dismissSaveError(key)}><X size={14} /></button>
+          </div>}
           {render(data)}
         </Surface>
       </Suspense>
     </PreviewBoundary>
   </div></>;
+}
+
+function PreviewImageContent({ data, name, fallback }: { data: ArrayBuffer | string; name: string; fallback: ReactNode }) {
+  const [src, setSrc] = useState<string>();
+  const [invalid, setInvalid] = useState(false);
+  const [actual, setActual] = useState(false);
+  useEffect(() => {
+    const url = URL.createObjectURL(new Blob([data], { type: typeof data === "string" ? "image/svg+xml" : "" }));
+    setSrc(url);
+    setInvalid(false);
+    return () => URL.revokeObjectURL(url);
+  }, [data]);
+  if (invalid) return fallback;
+  return <div className="scroll-view flex">
+    {src && <img src={src} alt={name} onError={() => setInvalid(true)}
+      className={actual ? "m-auto max-w-none cursor-zoom-out" : "m-auto max-h-full max-w-full cursor-zoom-in"}
+      onClick={() => setActual(!actual)} />}
+  </div>;
 }
 
 function findText(root: Element, query: string, previous: boolean) {

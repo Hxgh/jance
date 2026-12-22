@@ -5,7 +5,6 @@ import type { CodeViewHandle } from "@pierre/diffs/react";
 import { StyledDiffCodeView } from "~/components/diffs/StyledDiffCodeView";
 import { DiffFileStatus } from "./DiffFileStatus";
 import { diffItemId } from "./diffFileTree.logic";
-import { useCodeViewFileReveal } from "./useCodeViewFileReveal";
 import { useDiffThemeName } from "~/lib/diffRendering";
 import { PREFERRED_HIGHLIGHTER } from "~/lib/syntaxHighlighting";
 import { useRenderedAppearance } from "~/hooks/useTheme";
@@ -17,7 +16,7 @@ type Props = {
   files:readonly DiffFile[]; version:number; diffStyle:"unified" | "split"; wrap:boolean; whitespace:boolean;
   current:boolean; showScope:boolean; blocked:boolean; collapsed:ReadonlySet<string>; reveal?:{ id:string };
   toggle:(id:string) => void; onDiff:(file:Change) => void;
-  onOpenFile?:(path:string) => void; onStage?:(file:DiffFile) => void; onExitReview?:() => void;
+  onOpenFile?:(path:string) => void; onStage?:(file:DiffFile) => void; onDiscard?:(file:DiffFile) => void; onExitReview?:() => void;
 };
 
 // Only the display copy gets markers. Git headers, hunk coordinates and the
@@ -25,12 +24,11 @@ type Props = {
 const mark = (line:string) => line.replaceAll(" ", "·").replaceAll("\t", "→\t");
 
 export function MultiFileDiffPanel({ files, version, diffStyle, wrap, whitespace, current, showScope, blocked,
-  collapsed, reveal, toggle, onDiff, onOpenFile, onStage, onExitReview }:Props) {
+  collapsed, reveal, toggle, onDiff, onOpenFile, onStage, onDiscard, onExitReview }:Props) {
   const t = useMessages();
   const themeType = useRenderedAppearance();
   const theme = useDiffThemeName(themeType);
   const viewer = useRef<CodeViewHandle<undefined, undefined>>(null);
-  const scrollTo = useCodeViewFileReveal(viewer);
   const parsed = useMemo(() => {
     const headers = new Map<string, DiffFile>();
     const items:CodeViewItem<undefined>[] = files.map(file => {
@@ -57,8 +55,11 @@ export function MultiFileDiffPanel({ files, version, diffStyle, wrap, whitespace
     return { ...item, collapsed:folded, version:version * 4 + Number(whitespace) * 2 + Number(folded) };
   }), [parsed, collapsed, version, whitespace]);
   useLayoutEffect(() => {
-    if (reveal) scrollTo(reveal.id);
-  }, [reveal, scrollTo]);
+    if (!reveal || !viewer.current) return;
+    try {
+      viewer.current.scrollTo({ type: "item", id: reveal.id, align: "start", behavior: "instant" });
+    } catch { /* virtualized item may not yet be measured */ }
+  }, [reveal]);
   useEffect(() => {
     if (!current) return;
     const find = (event:KeyboardEvent) => {
@@ -84,6 +85,7 @@ export function MultiFileDiffPanel({ files, version, diffStyle, wrap, whitespace
         toggle={item.type === "diff" ? () => toggle(item.id) : undefined}
         onDiff={() => onDiff(file)}
         onOpen={onOpenFile && file.status !== "D" ? () => onOpenFile(file.path) : undefined}
+        onDiscard={onDiscard && !file.staged && file.status !== "U" ? () => onDiscard(file) : undefined}
         onToggleStage={onStage && (() => onStage(file))} />;
     }}
     unsafeCSSExtra={`[data-diff] { transition: none; } [data-diffs-header] { padding-inline: 0 !important; }\n${barLabels}`}

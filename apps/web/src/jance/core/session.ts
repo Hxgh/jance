@@ -3,6 +3,12 @@ import type { Project } from "./bridge";
 
 export type Snapshot = { session: Session; sidebar: boolean };
 const key = (root: string) => "jance.view.2:" + root;
+const lastWritten = new Map<string, string>();
+// Other windows can save or clear the same workspace.
+if (typeof window !== "undefined") window.addEventListener("storage", event => {
+  if (event.key === null) lastWritten.clear();
+  else lastWritten.delete(event.key);
+});
 
 function migrate(state: Session): Session {
   if (typeof state.ratio === "number") return state;
@@ -56,6 +62,10 @@ export function remember(root: string, view: Snapshot) {
     // External documents belong to the live window, not to the persisted folder.
     const tabs = session.tabs.filter(tab => tab.kind !== "review" && !isExternal(tab.page.path));
     const saved = normalize({ ...session, tabs, closed:[] });
-    localStorage.setItem(key(root), JSON.stringify({ sidebar, session:saved }));
+    const name = key(root);
+    const json = JSON.stringify({ sidebar, session:saved });
+    if (lastWritten.get(name) === json) return;
+    localStorage.setItem(name, json);
+    lastWritten.set(name, json);
   } catch { /* Full storage must not interrupt reading. */ }
 }

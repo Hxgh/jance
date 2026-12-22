@@ -13,6 +13,10 @@ pub struct Windows(Mutex<HashMap<String, Arc<WindowState>>>);
 
 #[derive(Default)]
 pub struct WindowState {
+    #[cfg(target_os = "macos")]
+    pub edited: std::sync::atomic::AtomicBool,
+    #[cfg(target_os = "macos")]
+    pub quit_prompted: std::sync::atomic::AtomicBool,
     pub incoming: Mutex<VecDeque<Request>>,
     pub external: crate::workspace::ExternalFiles,
     workspaces: Mutex<HashMap<u64, Arc<Workspace>>>,
@@ -90,6 +94,21 @@ pub fn state(window: &WebviewWindow) -> Arc<WindowState> {
     window.state::<Windows>().get(window.label())
 }
 
+#[cfg(target_os = "macos")]
+#[tauri::command]
+pub fn window_edited(window: WebviewWindow, edited: bool, resume_quit: bool) {
+    let state = state(&window);
+    state.edited.store(edited, Ordering::Release);
+    if !edited && resume_quit && state.quit_prompted.swap(false, Ordering::AcqRel) {
+        // Re-enter AppKit so another window can still veto quitting.
+        let _ = window.run_on_main_thread(|| {
+            if let Some(mtm) = objc2_foundation::MainThreadMarker::new() {
+                objc2_app_kit::NSApplication::sharedApplication(mtm).terminate(None);
+            }
+        });
+    }
+}
+
 pub fn workspace(window: &WebviewWindow, id: u64) -> Result<Arc<Workspace>, String> {
     state(window).get(id)
 }
@@ -113,23 +132,29 @@ pub fn create(app: &tauri::AppHandle, request: Option<Request>) -> Result<(), St
     config.label = format!("viewer-{}", NEXT.fetch_add(1, Ordering::Relaxed));
     let label = config.label.clone();
     let windows = app.state::<Windows>();
+    #[cfg(target_os = "macos")]
+    let from_idle = app.webview_windows().is_empty();
     if let Some(request) = request {
-        windows
-            .get(&label)
-            .incoming
-            .lock()
-            .unwrap()
-            .push_back(request);
+        crate::desktop::enqueue(&windows.get(&label), request.paths, request.position);
     }
     let result = tauri::WebviewWindowBuilder::from_config(app, &config)
         .and_then(|builder| builder.visible(false).build())
         .and_then(|window| {
             #[cfg(target_os = "macos")]
             crate::macos::unified_compact(&window)?;
+            #[cfg(target_os = "macos")]
+            if from_idle {
+                crate::desktop::restore_window(&window);
+            }
             window.show()?;
             #[cfg(target_os = "macos")]
             crate::macos::refresh(&window);
-            window.set_focus()
+            window.set_focus()?;
+            #[cfg(target_os = "macos")]
+            if from_idle {
+                crate::dock::set_idle(app, false);
+            }
+            Ok(())
         });
     result.map_err(|_| {
         if let Some(window) = app.get_webview_window(&label) {

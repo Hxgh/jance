@@ -15,7 +15,7 @@ import "./jance/styles/shortcuts.css";
 
 applyHeaderStyle("compact");
 const dispose = hardenDesktop({
-  allow: event => !!(matchShortcut(event, "app") || matchShortcut(event, "reader") ||
+  allow: event => !!(matchShortcut(event, "app") || matchShortcut(event, "reader") || matchShortcut(event, "editor") ||
     matchShortcut(event, "commit") || (event.target instanceof Element && event.target.closest('[data-shortcut-recording="true"]'))),
 });
 if (import.meta.hot) import.meta.hot.dispose(dispose);

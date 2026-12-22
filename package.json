@@ -9,7 +9,9 @@
     "build": "tsc --noEmit && vite build --logLevel warn",
     "tauri": "tauri",
     "sync:t3": "node scripts/sync-t3.mjs",
+    "sync:t3:status": "node scripts/sync-t3.mjs --status",
     "check:public": "node scripts/check-public.mjs",
+    "check:kit": "node -e \"const fs=require('node:fs'),{execFileSync}=require('node:child_process'),p=require('node:path'),s=p.resolve('../tauri-kit/.agents/skills/tauri-kit/scripts/sync.mjs');if(!fs.existsSync(s)){console.log('未检测到同级 ../tauri-kit，离线 SHA-256 校验已由 pnpm test 覆盖。');process.exit(0)}for(const d of['apps/web/src/jance/kit','src-tauri/src/kit'])execFileSync(process.execPath,[s,'check',p.resolve(d),'--tracked'],{stdio:'inherit'})\"",
     "check": "bash scripts/check.sh",
     "test": "node --experimental-strip-types --test tests/*.test.ts"
   },

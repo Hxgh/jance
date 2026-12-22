@@ -1,19 +1,37 @@
-import type { Project } from "./bridge";
-import { isExternal, normalize as normalizeSession, type Session, type Tab } from "./tabs.ts";
+import { absolutePath, type Project } from "./bridge.ts";
+import { isExternal, normalize as normalizeSession, reduce, type Action, type Session, type Tab } from "./tabs.ts";
 
 export function windowDocuments(project: Project, session: Session): Tab[] {
   return session.tabs.filter(tab => tab.kind === "file" && (project.file || isExternal(tab.page.path)))
     .map(tab => isExternal(tab.page.path) ? tab : { ...tab, page:{ ...tab.page, path:project.root } });
 }
 
+// A standalone document can also be reached from a folder in this window.
+// Keep its original grant and tab identity for tree clicks and quick open.
+export function reduceWorkspace(state: Session, action: Action, project?: Project): Session {
+  if (project && !project.file && action.type === "open" && action.staged === undefined && !isExternal(action.path)) {
+    const key = absolutePath(project, action.path);
+    const doc = state.tabs.find(tab => tab.kind === "file" && isExternal(tab.page.path) && absolutePath(project, tab.page.path) === key);
+    if (doc) return reduce(state, { ...action, path:doc.page.path });
+  }
+  return reduce(state, action);
+}
+
 // Numeric tab IDs and MRU lists belong to the destination workspace. Reconcile
 // absolute documents by path and pane, keeping their live reader positions.
-export function withWindowDocuments(session: Session, documents: readonly Tab[]): Session {
+export function withWindowDocuments(session: Session, documents: readonly Tab[], project: Project): Session {
   const tabs = session.tabs.filter(tab => !isExternal(tab.page.path));
   let nextId = session.nextId;
   for (const doc of documents) {
-    const previous = session.tabs.find(tab => tab.group === doc.group && tab.page.path === doc.page.path);
-    tabs.push({ ...doc, id:previous?.id ?? nextId++ });
+    const key = absolutePath(project, doc.page.path);
+    const index = tabs.findIndex(tab => tab.kind === "file" && tab.group === doc.group && absolutePath(project, tab.page.path) === key);
+    if (index !== -1) {
+      const previous = tabs[index];
+      tabs[index] = { ...doc, id:previous.id, pinned:previous.pinned || doc.pinned, preview:false };
+    } else {
+      const previous = session.tabs.find(tab => tab.kind === "file" && tab.group === doc.group && tab.page.path === doc.page.path);
+      tabs.push({ ...doc, id:previous?.id ?? nextId++ });
+    }
   }
   tabs.sort((a,b) => a.group - b.group || Number(!!b.pinned) - Number(!!a.pinned));
   const next = normalizeSession({ ...session, tabs, nextId });
@@ -22,6 +40,13 @@ export function withWindowDocuments(session: Session, documents: readonly Tab[])
 }
 
 /** Window-level folder and external document model used by the shell and OS-open router. */
+export type Collection = {
+  items: Project[];
+  active?: Project;
+  select: (project: Project, path?: string | null) => void;
+  close: (project: Project) => void;
+  add: () => void;
+};
 export type FolderWorkspace = Project;
 export type ExternalTab = { path: string; id: string; preview?: boolean };
 export type WindowModel = {

@@ -2,6 +2,7 @@ import { ChevronDown, ExternalLink, FolderOpen } from "lucide-react";
 import { hasSource } from "../viewers/filePreviewMode";
 import { VisualStudioCode } from "~/components/Icons";
 import { Menu, MenuItem, MenuPopup, MenuTrigger } from "~/components/ui/menu";
+import { Tooltip } from "~/components/ui/tooltip";
 import { canOpen, fileAction, type Project } from "../core/bridge";
 import { useMessages } from "../core/i18n";
 
@@ -14,10 +15,14 @@ export function OpenInPicker({ project, path }: { project: Project; path: string
   ];
   const primary = options[0];
   return <div className="open-in">
-    <button className="open-primary" title={primary.label} aria-label={primary.label}
-      onClick={() => void fileAction(project, path, primary.action)}><primary.icon /></button>
+    <Tooltip label={primary.label}>
+      <button type="button" className="open-primary" aria-label={primary.label}
+        onClick={() => void fileAction(project, path, primary.action)}><primary.icon /></button>
+    </Tooltip>
     {options.length > 1 && <Menu>
-      <MenuTrigger className="open-options" aria-label={t("openIn")} title={t("openIn")}><ChevronDown /></MenuTrigger>
+      <Tooltip label={t("openIn")}>
+        <MenuTrigger className="open-options" aria-label={t("openIn")}><ChevronDown /></MenuTrigger>
+      </Tooltip>
       <MenuPopup align="end" className="crumb-menu">
         {options.map(({ action, label, icon: Icon }) =>
           <MenuItem key={action} onClick={() => void fileAction(project, path, action)}><Icon /><span>{label}</span></MenuItem>)}

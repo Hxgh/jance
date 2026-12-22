@@ -1,8 +1,18 @@
-use std::{cmp::Ordering, collections::BinaryHeap, fs, io::Read, path::Path};
+use std::{
+    cmp::Ordering,
+    collections::BinaryHeap,
+    fs,
+    io::Read,
+    path::Path,
+    sync::{
+        atomic::{AtomicBool, Ordering::Relaxed},
+        Mutex,
+    },
+};
 
-use grep_regex::{RegexMatcher, RegexMatcherBuilder};
-use grep_searcher::{sinks::UTF8, BinaryDetection, Searcher, SearcherBuilder};
-use ignore::WalkBuilder;
+use grep_regex::RegexMatcherBuilder;
+use grep_searcher::{sinks::UTF8, BinaryDetection, SearcherBuilder};
+use ignore::{DirEntry, WalkBuilder, WalkState};
 use nucleo_matcher::{
     pattern::{CaseMatching, Normalization, Pattern},
     Config, Matcher, Utf32Str,
@@ -14,6 +24,9 @@ const MAX_FILE_BYTES: u64 = 1024 * 1024;
 const PROBE_BYTES: usize = 8192;
 const MAX_PREVIEW_CHARS: usize = 200;
 const CANCEL_CHECK_INTERVAL: usize = 64;
+// Allow for directory entries in the common case of a dense first page.
+const LIST_PROBE_ENTRIES: usize = MAX_HITS + 16;
+const CONTENT_PROBE_ENTRIES: usize = 8;
 
 const IGNORED_DIRS: &[&str] = &[
     ".git",
@@ -56,7 +69,7 @@ pub fn search(
     root: &Path,
     query: &str,
     content: bool,
-    cancelled: impl Fn() -> bool,
+    cancelled: impl Fn() -> bool + Sync,
 ) -> Result<Results, String> {
     if cancelled() {
         return Err("cancelled".into());
@@ -93,32 +106,7 @@ pub fn search(
     }
 }
 
-struct CancelGate<'a> {
-    cancelled: &'a dyn Fn() -> bool,
-    interval: usize,
-    remaining: usize,
-}
-
-impl<'a> CancelGate<'a> {
-    fn new(cancelled: &'a dyn Fn() -> bool, interval: usize) -> Self {
-        Self {
-            cancelled,
-            interval: interval.max(1),
-            remaining: 1,
-        }
-    }
-
-    fn tick(&mut self) -> Result<(), String> {
-        self.remaining -= 1;
-        if self.remaining == 0 {
-            self.remaining = self.interval;
-            if (self.cancelled)() {
-                return Err("cancelled".into());
-            }
-        }
-        Ok(())
-    }
-}
+type Cancel<'a> = &'a (dyn Fn() -> bool + Sync);
 
 #[derive(Eq, PartialEq)]
 struct ScoredPath {
@@ -143,9 +131,15 @@ impl PartialOrd for ScoredPath {
     }
 }
 
-fn build_walker(root: &Path) -> ignore::Walk {
+fn build_walker(root: &Path) -> WalkBuilder {
     let mut builder = WalkBuilder::new(root);
     builder
+        .threads(
+            std::thread::available_parallelism()
+                .map(|n| n.get())
+                .unwrap_or(4)
+                .clamp(1, 6),
+        )
         .hidden(false)
         .follow_links(false)
         .git_ignore(true)
@@ -173,7 +167,7 @@ fn build_walker(root: &Path) -> ignore::Walk {
             }
             true
         });
-    builder.build()
+    builder
 }
 
 fn single_file_name(root: &Path) -> Option<String> {
@@ -193,178 +187,187 @@ fn relative_path(root: &Path, path: &Path) -> Option<String> {
     }
 }
 
-fn list_files(
+fn file_path(root: &Path, entry: &DirEntry) -> Option<String> {
+    if entry.path_is_symlink() || !entry.file_type()?.is_file() {
+        return None;
+    }
+    relative_path(root, entry.path())
+}
+
+fn file_hit(path: String) -> Hit {
+    Hit {
+        path,
+        line: None,
+        text: String::new(),
+    }
+}
+
+fn list_files(root: &Path, single_file: bool, cancelled: Cancel<'_>) -> Result<Results, String> {
+    collect_hits(root, single_file, cancelled, LIST_PROBE_ENTRIES, || {
+        |_, path, hits| hits.push(file_hit(path))
+    })
+}
+
+fn parallel_files<F>(
     root: &Path,
-    single_file: bool,
-    cancelled: &dyn Fn() -> bool,
-) -> Result<Results, String> {
-    if single_file {
-        let hits = single_file_name(root)
-            .map(|path| Hit {
-                path,
-                line: None,
-                text: String::new(),
-            })
-            .into_iter()
-            .collect();
-        return Ok(Results {
-            hits,
-            truncated: false,
-        });
+    walker: &WalkBuilder,
+    cancelled: Cancel<'_>,
+    make_visit: impl Fn() -> F,
+) -> Result<(), String>
+where
+    F: FnMut(&Path, String) -> WalkState + Send,
+{
+    let stopped = AtomicBool::new(false);
+    walker.build_parallel().run(|| {
+        let stopped = &stopped;
+        let mut visit = make_visit();
+        Box::new(move |entry| {
+            if cancelled() {
+                stopped.store(true, Relaxed);
+                return WalkState::Quit;
+            }
+            let Ok(entry) = entry else {
+                return WalkState::Continue;
+            };
+            let Some(path) = file_path(root, &entry) else {
+                return WalkState::Continue;
+            };
+            visit(entry.path(), path)
+        })
+    });
+    if stopped.into_inner() || cancelled() {
+        return Err("cancelled".into());
     }
-
-    let mut gate = CancelGate::new(cancelled, 1);
-    let mut hits = Vec::new();
-    let mut truncated = false;
-
-    for entry in build_walker(root) {
-        gate.tick()?;
-        let Ok(entry) = entry else {
-            continue;
-        };
-        if entry.path_is_symlink() || !entry.file_type().is_some_and(|ft| ft.is_file()) {
-            continue;
-        }
-        let Some(path) = relative_path(root, entry.path()) else {
-            continue;
-        };
-        if hits.len() >= MAX_HITS {
-            truncated = true;
-            break;
-        }
-        hits.push(Hit {
-            path,
-            line: None,
-            text: String::new(),
-        });
-    }
-
-    Ok(Results { hits, truncated })
+    Ok(())
 }
 
 fn search_filenames(
     root: &Path,
     query: &str,
     single_file: bool,
-    cancelled: &dyn Fn() -> bool,
+    cancelled: Cancel<'_>,
 ) -> Result<Results, String> {
-    let mut matcher = Matcher::new(Config::DEFAULT.match_paths());
     let pattern = Pattern::parse(query, CaseMatching::Smart, Normalization::Smart);
-    let mut char_buf = Vec::new();
-    let mut heap = BinaryHeap::with_capacity(MAX_HITS);
-    let mut truncated = false;
-
-    let mut consider = |path: String| {
-        char_buf.clear();
-        let haystack = Utf32Str::new(&path, &mut char_buf);
-        let Some(score) = pattern.score(haystack, &mut matcher) else {
-            return;
-        };
-        let candidate = ScoredPath { score, path };
-        if heap.len() < MAX_HITS {
-            heap.push(candidate);
-        } else {
-            truncated = true;
-            if heap.peek().is_some_and(|worst| candidate < *worst) {
-                heap.pop();
-                heap.push(candidate);
+    let best = Mutex::new(BinaryHeap::with_capacity(MAX_HITS + 1));
+    let make_visit = || {
+        let (pattern, best) = (&pattern, &best);
+        let mut matcher = Matcher::new(Config::DEFAULT.match_paths());
+        let mut chars = Vec::new();
+        move |_: &Path, path: String| {
+            chars.clear();
+            if let Some(score) = pattern.score(Utf32Str::new(&path, &mut chars), &mut matcher) {
+                let candidate = ScoredPath { score, path };
+                let mut heap = best.lock().unwrap();
+                if heap.len() <= MAX_HITS {
+                    heap.push(candidate);
+                } else if heap.peek().is_some_and(|worst| candidate < *worst) {
+                    *heap.peek_mut().unwrap() = candidate;
+                }
             }
+            WalkState::Continue
         }
     };
-
     if single_file {
-        if let Some(path) = single_file_name(root) {
-            consider(path);
+        if let Some(name) = single_file_name(root) {
+            make_visit()(root, name);
         }
     } else {
-        let mut gate = CancelGate::new(cancelled, 1);
-        for entry in build_walker(root) {
-            gate.tick()?;
-            let Ok(entry) = entry else {
-                continue;
-            };
-            if entry.path_is_symlink() || !entry.file_type().is_some_and(|ft| ft.is_file()) {
-                continue;
-            }
-            if let Some(path) = relative_path(root, entry.path()) {
-                consider(path);
-            }
-        }
+        parallel_files(root, &build_walker(root), cancelled, make_visit)?;
     }
-
-    let mut ranked = heap.into_vec();
-    ranked.sort();
+    let ranked = best.into_inner().unwrap().into_sorted_vec();
+    let truncated = ranked.len() > MAX_HITS;
     let hits = ranked
         .into_iter()
-        .map(|item| Hit {
-            path: item.path,
-            line: None,
-            text: String::new(),
-        })
+        .take(MAX_HITS)
+        .map(|item| file_hit(item.path))
         .collect();
-
     Ok(Results { hits, truncated })
 }
 
-struct ContentSearch<'a> {
-    matcher: &'a RegexMatcher,
-    preview_re: Option<&'a regex::Regex>,
-    searcher: Searcher,
-    buf: Vec<u8>,
-    hits: Vec<Hit>,
-    truncated: bool,
-    gate: CancelGate<'a>,
-}
-
-impl<'a> ContentSearch<'a> {
-    fn search_file(&mut self, abs_path: &Path, rel_path: &str) -> Result<bool, String> {
-        self.gate.tick()?;
-        if !read_utf8_file(abs_path, &mut self.buf) {
-            return Ok(true);
+// A small sorted prefix avoids thread startup for dense listings and common
+// words. Keep the iterator to resolve ties at the cutoff: the parallel walk
+// ignores sort_by_file_name, so its first 201 arrivals are NOT a stable set.
+fn collect_hits<F>(
+    root: &Path,
+    single_file: bool,
+    cancelled: Cancel<'_>,
+    probe_entries: usize,
+    make_visit: impl Fn() -> F,
+) -> Result<Results, String>
+where
+    F: FnMut(&Path, String, &mut Vec<Hit>) + Send,
+{
+    let mut hits = Vec::new();
+    let mut visit = make_visit();
+    if single_file {
+        if let Some(path) = single_file_name(root) {
+            visit(root, path, &mut hits);
         }
-
-        let mut was_cancelled = false;
-        let mut match_gate = CancelGate::new(self.gate.cancelled, CANCEL_CHECK_INTERVAL);
-        let hits = &mut self.hits;
-        let truncated = &mut self.truncated;
-        let preview_re = self.preview_re;
-
-        let search_res = self.searcher.search_slice(
-            self.matcher,
-            &self.buf,
-            UTF8(|line_num, line| {
-                if match_gate.tick().is_err() {
-                    was_cancelled = true;
-                    return Ok(false);
+    } else {
+        let walker = build_walker(root);
+        let mut probed = 0;
+        for entry in walker.build() {
+            if cancelled() {
+                return Err("cancelled".into());
+            }
+            let Ok(entry) = entry else { continue };
+            if probed == probe_entries {
+                let start = entry.path();
+                let remaining = MAX_HITS - hits.len();
+                let tail = Mutex::new(Vec::new());
+                parallel_files(root, &walker, cancelled, || {
+                    let tail = &tail;
+                    let mut visit = make_visit();
+                    let mut local = Vec::new();
+                    move |abs, path| {
+                        if abs < start {
+                            return WalkState::Continue;
+                        }
+                        visit(abs, path, &mut local);
+                        if !local.is_empty() {
+                            let mut found = tail.lock().unwrap();
+                            found.append(&mut local);
+                            if found.len() > remaining {
+                                return WalkState::Quit;
+                            }
+                        }
+                        WalkState::Continue
+                    }
+                })?;
+                let mut tail = tail.into_inner().unwrap();
+                if tail.len() <= remaining {
+                    tail.sort_by(|a, b| {
+                        Path::new(&a.path)
+                            .cmp(Path::new(&b.path))
+                            .then(a.line.cmp(&b.line))
+                    });
+                    hits.append(&mut tail);
+                    break;
                 }
-                if hits.len() >= MAX_HITS {
-                    *truncated = true;
-                    return Ok(false);
+                // Overflow: resume here only until we know the ordered prefix.
+            }
+            probed += 1;
+            if let Some(path) = file_path(root, &entry) {
+                visit(entry.path(), path, &mut hits);
+                if hits.len() > MAX_HITS {
+                    break;
                 }
-                hits.push(Hit {
-                    path: rel_path.to_owned(),
-                    line: Some(line_num),
-                    text: format_preview(line, preview_re),
-                });
-                Ok(true)
-            }),
-        );
-
-        if was_cancelled {
-            return Err("cancelled".into());
+            }
         }
-        if search_res.is_err() {
-            return Ok(true);
-        }
-        Ok(!self.truncated)
     }
+    if cancelled() {
+        return Err("cancelled".into());
+    }
+    let truncated = hits.len() > MAX_HITS;
+    hits.truncate(MAX_HITS);
+    Ok(Results { hits, truncated })
 }
 
 fn search_contents(
     root: &Path,
     query: &str,
     single_file: bool,
-    cancelled: &dyn Fn() -> bool,
+    cancelled: Cancel<'_>,
 ) -> Result<Results, String> {
     let escaped = regex::escape(query);
     let matcher = RegexMatcherBuilder::new()
@@ -375,48 +378,36 @@ fn search_contents(
         .case_insensitive(true)
         .build()
         .ok();
-    let searcher = SearcherBuilder::new()
-        .binary_detection(BinaryDetection::quit(b'\x00'))
-        .line_number(true)
-        .build();
-
-    let mut state = ContentSearch {
-        matcher: &matcher,
-        preview_re: preview_re.as_ref(),
-        searcher,
-        buf: Vec::new(),
-        hits: Vec::new(),
-        truncated: false,
-        gate: CancelGate::new(cancelled, 1),
-    };
-
-    if single_file {
-        if let Some(rel_path) = single_file_name(root) {
-            state.search_file(root, &rel_path)?;
-        }
-    } else {
-        for entry in build_walker(root) {
-            let Ok(entry) = entry else {
-                state.gate.tick()?;
-                continue;
-            };
-            if entry.path_is_symlink() || !entry.file_type().is_some_and(|ft| ft.is_file()) {
-                state.gate.tick()?;
-                continue;
+    let interrupted = AtomicBool::new(false);
+    let check = || interrupted.load(Relaxed) || cancelled();
+    collect_hits(root, single_file, &check, CONTENT_PROBE_ENTRIES, || {
+        let mut searcher = SearcherBuilder::new()
+            .binary_detection(BinaryDetection::quit(b'\x00'))
+            .line_number(true)
+            .build();
+        let mut buf = Vec::new();
+        let (matcher, preview_re, interrupted) = (&matcher, preview_re.as_ref(), &interrupted);
+        move |path, rel_path, hits| {
+            if !read_utf8_file(path, &mut buf) {
+                return;
             }
-            let Some(rel_path) = relative_path(root, entry.path()) else {
-                state.gate.tick()?;
-                continue;
-            };
-            if !state.search_file(entry.path(), &rel_path)? {
-                break;
-            }
+            let _ = searcher.search_slice(
+                matcher,
+                &buf,
+                UTF8(|line_num, line| {
+                    if hits.len() % CANCEL_CHECK_INTERVAL == 0 && cancelled() {
+                        interrupted.store(true, Relaxed);
+                        return Ok(false);
+                    }
+                    hits.push(Hit {
+                        path: rel_path.clone(),
+                        line: Some(line_num),
+                        text: format_preview(line, preview_re),
+                    });
+                    Ok(hits.len() <= MAX_HITS)
+                }),
+            );
         }
-    }
-
-    Ok(Results {
-        hits: state.hits,
-        truncated: state.truncated,
     })
 }
 
@@ -520,7 +511,7 @@ fn char_slice_bounds(text: &str, start_char: usize, max_chars: usize) -> (usize,
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::cell::Cell;
+    use std::sync::atomic::AtomicUsize;
 
     fn assert_serialize<T: Serialize>(_: &T) {}
 
@@ -798,6 +789,53 @@ mod tests {
     }
 
     #[test]
+    fn parallel_results_are_stable_across_cutoffs_and_cancel_mid_walk() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path();
+        for i in (0..32).rev() {
+            let folder = root.join(format!("dir_{i:02}"));
+            fs::create_dir(&folder).unwrap();
+            for j in (0..8).rev() {
+                let text = if j == 0 {
+                    "rare\nneedle\nrare"
+                } else {
+                    "needle"
+                };
+                fs::write(folder.join(format!("file_{j}.txt")), text).unwrap();
+            }
+        }
+        for (query, content) in [
+            ("", false),
+            ("file", false),
+            ("needle", true),
+            ("rare", true),
+        ] {
+            let expected = search(root, query, content, || false).unwrap();
+            assert_eq!(expected.truncated, query != "rare");
+            assert_eq!(
+                expected.hits.len(),
+                if query == "rare" { 64 } else { MAX_HITS }
+            );
+            assert_eq!(expected.hits[0].path, "dir_00/file_0.txt");
+            if expected.truncated {
+                assert_eq!(expected.hits.last().unwrap().path, "dir_24/file_7.txt");
+            } else {
+                assert_eq!(expected.hits[0].line, Some(1));
+                assert_eq!(expected.hits[1].line, Some(3));
+            }
+            for _ in 0..4 {
+                assert_eq!(search(root, query, content, || false).unwrap(), expected);
+            }
+            let caller = std::thread::current().id();
+            let on_worker = || std::thread::current().id() != caller;
+            assert_eq!(
+                search(root, query, content, on_worker),
+                Err("cancelled".into())
+            );
+        }
+    }
+
+    #[test]
     fn cancels_promptly() {
         let dir = tempfile::tempdir().unwrap();
         for i in 0..10 {
@@ -807,12 +845,8 @@ mod tests {
         assert!(search(dir.path(), "file", false, || true).is_err());
         assert!(search(dir.path(), "needle", true, || true).is_err());
 
-        let checks = Cell::new(0usize);
-        let delayed = || {
-            let next = checks.get() + 1;
-            checks.set(next);
-            next >= 3
-        };
+        let checks = AtomicUsize::new(0);
+        let delayed = || checks.fetch_add(1, Relaxed) >= 2;
         assert!(search(dir.path(), "needle", true, delayed).is_err());
     }
 }

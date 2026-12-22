@@ -51,7 +51,7 @@ export function Finder({ id, content, close, dispatch, group, tabs }: {
   return <dialog className="finder" ref={dialog} aria-label={title} onCancel={close}
     onPointerDown={e => { if (e.target === e.currentTarget) close(); }}
     onKeyDown={e => {
-      if (e.nativeEvent.isComposing || !hits.length) return;
+      if (e.nativeEvent.isComposing || e.keyCode === 229 || !hits.length) return;
       if (e.key === "Enter") select(index, e.metaKey || e.ctrlKey);
       else if (e.key === "ArrowDown" || e.key === "ArrowUp")
         setIndex((index + (e.key === "ArrowDown" ? 1 : -1) + hits.length) % hits.length);
@@ -68,7 +68,7 @@ export function Finder({ id, content, close, dispatch, group, tabs }: {
         : (result || tabs) && !hits.length && <div className="message">{t("none")}</div>}
       {hits.map(({path, line, text}, i) => <button key={i} type="button" role="option" tabIndex={-1}
         className={content ? "find-hit with-text" : "find-hit"} aria-selected={i === index} title={path}
-        onClick={() => select(i)}>
+        onClick={e => select(i, e.metaKey || e.ctrlKey)}>
         <File /><span className="find-name">{basename(path)}{line ? ":" + line : ""}</span>
         <span className="find-path">{path.slice(0, path.lastIndexOf("/") + 1)}</span>
         {content && <span className="find-text">{text}</span>}

@@ -12,6 +12,7 @@ export function defaultShortcuts(mac: boolean) {
     nextTab: "Ctrl+Tab", prevTab: "Ctrl+Shift+Tab",
     sidebar: mod + "B", split: mod + "\\", leftGroup: mod + "1", rightGroup: mod + "2",
     git: mod + "Shift+G", commit: mod + "Enter",
+    edit: mod + "E", save: mod + "S",
     find: mod + "F", goLine: mod + "G", wrap: "Alt+Z",
     larger: mod + "=", smaller: mod + "-", reset: mod + "0",
   };
@@ -133,18 +134,25 @@ export function useShortcuts() {
   return (id: Shortcut) => displayShortcut(current[id]);
 }
 
-export function matchShortcut(event: KeyboardEvent, scope: "app" | "reader" | "commit" = "app") {
+export function matchShortcut(event: KeyboardEvent, scope: "app" | "reader" | "editor" | "commit" = "app") {
   if (event.defaultPrevented || event.isComposing || event.keyCode === 229 || !onMac && event.getModifierState?.("AltGraph")) return;
   if (!event.metaKey && !event.ctrlKey && !event.altKey && !/^F\d+$/.test(event.key)) return;
   const value = chord(event);
   if (!value) return;
   const id = shortcutOwner(snapshot(), value);
-  if (!id || (id === "commit" ? "commit" : reader.has(id) ? "reader" : "app") !== scope) return;
+  if (!id || (id === "commit" ? "commit" : id === "edit" || id === "save" ? "editor" :
+    reader.has(id) ? "reader" : "app") !== scope) return;
   if (event.repeat && !["larger","smaller","nextTab","prevTab"].includes(id)) return;
   if (document.querySelector("[role=menu]:not([hidden])") ||
     (scope !== "commit" && document.querySelector("dialog[open], [role=dialog]:not([hidden])"))) return;
-  const target = event.composedPath()[0];
+  const path = event.composedPath();
+  const target = path[0];
   if (scope !== "commit" && target instanceof HTMLElement &&
-    (target.isContentEditable || target.matches("input, textarea, select, [role=textbox]"))) return;
+    (target.isContentEditable || target.matches("input, textarea, select, [role=textbox]"))) {
+    const inEditor = path.some(node => node instanceof HTMLElement && node.classList?.contains("file-preview-virtualizer"));
+    if (!inEditor) return;
+    const inSearch = path.some(node => node instanceof HTMLElement && node.hasAttribute?.("data-search-panel"));
+    if (inSearch && id !== "save") return;
+  }
   return id;
 }

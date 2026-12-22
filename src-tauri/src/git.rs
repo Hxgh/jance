@@ -1,7 +1,7 @@
 use crate::workspace::validate;
 mod actions;
 mod operations;
-pub use actions::{action, action_info, ActionInfo};
+pub use actions::{action, action_info, preview_action, ActionInfo};
 pub use operations::{checkout_info, switch_branch, worktree_path, CheckoutInfo};
 #[cfg(test)]
 mod tests;

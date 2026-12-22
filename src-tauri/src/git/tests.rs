@@ -752,3 +752,202 @@ fn actions_sync_only_configured_branch_and_reject_divergence() {
         remote_head
     );
 }
+
+#[test]
+fn actions_commit_explicit_paths_and_reject_mixed_staging() {
+    let dir = action_repo();
+    let root = dir.path();
+    fs::write(root.join("a.txt"), "a\n").unwrap();
+    fs::write(root.join("b.txt"), "b\n").unwrap();
+    fs::write(root.join("keep.txt"), "keep\n").unwrap();
+    act(root, "commit", &["a.txt", "b.txt"], "explicit").unwrap();
+    assert_eq!(
+        output(root, &["ls-tree", "-r", "--name-only", "HEAD"]),
+        "a.txt\nb.txt\n"
+    );
+    assert!(root.join("keep.txt").exists());
+    fs::write(root.join("a.txt"), "a2\n").unwrap();
+    act(root, "stage", &["a.txt"], "").unwrap();
+    assert_eq!(
+        act(root, "commit", &["keep.txt"], "mixed").unwrap_err(),
+        "stale"
+    );
+    assert_eq!(
+        output(root, &["show", "-s", "--format=%s", "HEAD"]).trim(),
+        "explicit"
+    );
+}
+
+#[test]
+fn actions_commit_and_push_validates_and_preserves_commit_on_push_failure() {
+    let dir = action_repo();
+    let root = dir.path();
+    let remote = tempfile::tempdir().unwrap();
+    run(remote.path(), &["init", "--bare", "-b", "upstream"]);
+    fs::write(root.join("base.txt"), "base\n").unwrap();
+    assert_eq!(
+        act(root, "commit_and_push", &["base.txt"], "no remote").unwrap_err(),
+        "noUpstream"
+    );
+    run(root, &["add", "base.txt"]);
+    run(root, &["commit", "-m", "initial"]);
+    run(
+        root,
+        &["remote", "add", "origin", remote.path().to_str().unwrap()],
+    );
+    run(root, &["push", "-u", "origin", "main:upstream"]);
+
+    // End-to-end auto-stage + commit + push succeeds against the bare remote.
+    fs::write(root.join("next.txt"), "next\n").unwrap();
+    let tok = action_info(root).unwrap().token;
+    let plan = preview_action(
+        root,
+        "commit_and_push",
+        &["next.txt".into()],
+        "ship it",
+        &tok,
+    )
+    .unwrap();
+    assert_eq!((plan.file_count, plan.auto_stage), (1, true));
+    action(
+        root,
+        "commit_and_push",
+        &["next.txt".into()],
+        "ship it",
+        &tok,
+    )
+    .unwrap();
+    assert_eq!(
+        output(root, &["rev-parse", "main"]),
+        output(remote.path(), &["rev-parse", "upstream"])
+    );
+    assert_eq!(action_info(root).unwrap().ahead, 0);
+
+    // Behind remote rejects before modifying index or committing.
+    let other = action_repo();
+    let peer = other.path();
+    run(
+        peer,
+        &["remote", "add", "origin", remote.path().to_str().unwrap()],
+    );
+    run(peer, &["fetch", "origin"]);
+    run(
+        peer,
+        &["checkout", "-b", "upstream", "--track", "origin/upstream"],
+    );
+    fs::write(peer.join("base.txt"), "peer\n").unwrap();
+    run(peer, &["commit", "-am", "peer"]);
+    run(peer, &["push", "origin", "upstream"]);
+    act(root, "fetch", &[], "").unwrap();
+    fs::write(root.join("local.txt"), "local\n").unwrap();
+    assert_eq!(
+        act(root, "commit_and_push", &["local.txt"], "behind").unwrap_err(),
+        "behind"
+    );
+    assert!(output(root, &["diff", "--cached", "--name-only"]).is_empty());
+
+    // Push failure keeps the local commit and reports commitSavedPushFailed.
+    run(root, &["merge", "--ff-only", "origin/upstream"]);
+    fs::remove_dir_all(remote.path()).unwrap();
+    act(root, "stage", &["local.txt"], "").unwrap();
+    assert_eq!(
+        act(root, "commit_and_push", &[], "saved locally").unwrap_err(),
+        "commitSavedPushFailed"
+    );
+    assert_eq!(
+        output(root, &["show", "-s", "--format=%s", "HEAD"]).trim(),
+        "saved locally"
+    );
+    assert_eq!(action_info(root).unwrap().ahead, 1);
+
+    // Conflicts reject commit_and_push immediately.
+    run(root, &["checkout", "-b", "side", "HEAD~1"]);
+    fs::write(root.join("local.txt"), "side\n").unwrap();
+    run(root, &["add", "local.txt"]);
+    run(root, &["commit", "-m", "side"]);
+    let merge = Command::new("git")
+        .current_dir(root)
+        .args([
+            "-c",
+            "core.hooksPath=/dev/null",
+            "merge",
+            "--no-edit",
+            "main",
+        ])
+        .output()
+        .unwrap();
+    assert!(!merge.status.success());
+    assert_eq!(
+        act(root, "commit_and_push", &[], "conflict").unwrap_err(),
+        "conflict"
+    );
+}
+
+#[test]
+fn actions_discard_restores_worktree_preserves_index_and_removes_untracked() {
+    let dir = action_repo();
+    let root = dir.path();
+
+    // Commit a second tracked file first so we can test restoring a deleted file.
+    fs::write(root.join("extra.txt"), "keep\n").unwrap();
+    run(root, &["add", "extra.txt"]);
+    run(root, &["commit", "-m", "add extra"]);
+
+    // Partially staged file: discarding unstaged worktree restores to staged index.
+    fs::write(root.join("base.txt"), "staged\n").unwrap();
+    act(root, "stage", &["base.txt"], "").unwrap();
+    fs::write(root.join("base.txt"), "staged\nunstaged\n").unwrap();
+    // Untracked file + deleted tracked file.
+    fs::write(root.join("temp.txt"), "scratch\n").unwrap();
+    fs::remove_file(root.join("extra.txt")).unwrap();
+
+    let tok = action_info(root).unwrap().token;
+    let preview = preview_action(
+        root,
+        "discard",
+        &["base.txt".into(), "extra.txt".into(), "temp.txt".into()],
+        "",
+        &tok,
+    )
+    .unwrap();
+    assert_eq!(preview.tracked_count, 2);
+    assert_eq!(preview.untracked_count, 1);
+    assert_eq!(preview.file_count, 3);
+
+    action(
+        root,
+        "discard",
+        &["base.txt".into(), "extra.txt".into(), "temp.txt".into()],
+        "",
+        &tok,
+    )
+    .unwrap();
+    // Staged content on base.txt stays intact in both index and worktree!
+    assert_eq!(
+        fs::read_to_string(root.join("base.txt")).unwrap(),
+        "staged\n"
+    );
+    assert_eq!(
+        output(root, &["diff", "--cached", "--name-only"]).trim(),
+        "base.txt"
+    );
+    // Deleted tracked file is restored; untracked file is removed.
+    assert_eq!(
+        fs::read_to_string(root.join("extra.txt")).unwrap(),
+        "keep\n"
+    );
+    assert!(!root.join("temp.txt").exists());
+
+    // Staged-only file cannot be discarded directly (must unstage first).
+    assert_eq!(
+        act(root, "discard", &["base.txt"], "").unwrap_err(),
+        "stale"
+    );
+
+    // Stale token rejected.
+    fs::write(root.join("extra.txt"), "changed\n").unwrap();
+    assert_eq!(
+        action(root, "discard", &["extra.txt".into()], "", &tok).unwrap_err(),
+        "stale"
+    );
+}
