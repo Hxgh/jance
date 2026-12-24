@@ -61,6 +61,11 @@ const zh = {
   noGit: "未找到 Git", noRepo: "此目录不在 Git 仓库中", gitError: "无法读取 Git 变更",
   prev: "上一页", next: "下一页", plain: "纯文本预览", resize: "调整分栏宽度",
   unsupported: "无法显示此内容", language: "语言", system: "跟随系统",
+  gitStatusAdded: "Git 状态：新增", gitStatusDeleted: "Git 状态：已删除", gitStatusIgnored: "Git 状态：已忽略",
+  gitStatusModified: "Git 状态：已修改", gitStatusRenamed: "Git 状态：已重命名", gitStatusUntracked: "Git 状态：未跟踪",
+  containsGitStatus: "包含 Git 变更", moreActions: "更多操作", rename: "重命名",
+  slideshow: "幻灯片放映", outline: "目录", rotate: "顺时针旋转 90°",
+  checkerboard: "透明底纹", fitWindow: "适应窗口", actualSize: "实际大小", sortKeys: "按键排序",
 };
 const en: typeof zh = {
   edit:"Edit", finishEdit:"Finish editing", save:"Save", discard:"Discard changes", discardAll:"Discard all unstaged", unsaved:"Unsaved changes",
@@ -122,6 +127,11 @@ const en: typeof zh = {
   noGit: "Git not found", noRepo: "Not a Git repository", gitError: "Cannot read Git changes",
   prev: "Previous page", next: "Next page", plain: "Plain text", resize: "Resize panes",
   unsupported: "Cannot display this content", language: "Language", system: "System",
+  gitStatusAdded: "Git status: added", gitStatusDeleted: "Git status: deleted", gitStatusIgnored: "Git status: ignored",
+  gitStatusModified: "Git status: modified", gitStatusRenamed: "Git status: renamed", gitStatusUntracked: "Git status: untracked",
+  containsGitStatus: "Contains git changes", moreActions: "Options", rename: "Rename",
+  slideshow: "Slideshow", outline: "Outline", rotate: "Rotate 90°",
+  checkerboard: "Checkerboard", fitWindow: "Fit", actualSize: "100%", sortKeys: "Sort keys",
 };
 
 export function messages(choice: string) {
@@ -136,4 +146,58 @@ export function saveErrorMessage(t: Translate, error: string) {
 }
 export function errorMessage(t: Translate, error: unknown) {
   return typeof error === "string" && Object.hasOwn(zh, error) ? t(error as keyof typeof zh) : t("unsupported");
+}
+
+export function pierreTreeLabels(t: Translate) {
+  return {
+    folderLoading: t("loading"),
+    folderLoadError: t("read"),
+    searchPlaceholder: t("filter"),
+    searchAriaLabel: t("filter"),
+    contextMenuTrigger: t("moreActions"),
+    renameItem: (itemName: string) => `${t("rename")} ${itemName}`,
+    containsGitStatusTitle: t("containsGitStatus"),
+    gitStatusTitles: {
+      added: t("gitStatusAdded"),
+      deleted: t("gitStatusDeleted"),
+      ignored: t("gitStatusIgnored"),
+      modified: t("gitStatusModified"),
+      renamed: t("gitStatusRenamed"),
+      untracked: t("gitStatusUntracked"),
+    },
+  } as const;
+}
+
+export function pierreDiffsI18nConfig(t: Translate) {
+  if (t("name") !== "简策") return { locale: "en" } as const;
+  return {
+    locale: "zh-CN",
+    messages: {
+      unmodifiedLines: "{count} 行未更改",
+      unknownUnmodifiedLines: "展开更多未更改上下文",
+      loadingUnchangedLines: "正在加载上下文…",
+      failedToLoadUnchangedLines: "无法加载未更改行",
+      expandAll: "全部展开",
+      expandLine: "显示完整行",
+      noNewlineAtEndOfFile: "文件末尾无换行符",
+      acceptCurrentChange: "保留当前更改",
+      acceptIncomingChange: "保留传入更改",
+      acceptBoth: "保留双方更改",
+      searchPlaceholder: "查找",
+      replacePlaceholder: "替换",
+      noSearchResults: "0/0",
+      searching: "正在查找…",
+      searchResultCount: "{count} 处匹配",
+      searchResultPosition: "{index}/{count}",
+      matchCase: "区分大小写",
+      wholeWord: "全字匹配",
+      regularExpression: "正则表达式",
+      replaceMatch: "替换",
+      replaceAllMatches: "全部替换",
+      previousMatch: "上一个匹配",
+      nextMatch: "下一个匹配",
+      closeSearch: "关闭查找",
+      toggleReplace: "切换替换",
+    },
+  } as const;
 }

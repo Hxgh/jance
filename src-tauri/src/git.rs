@@ -32,6 +32,13 @@ pub struct DiffFile {
     pub error: Option<String>,
 }
 
+#[derive(serde::Serialize, Debug, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct DiffFileContents {
+    pub old_contents: String,
+    pub new_contents: String,
+}
+
 #[derive(serde::Serialize, Debug)]
 pub struct Commit {
     pub id: String,
@@ -426,6 +433,96 @@ fn comparison_patch(root: &Path, target: &Compare, path: &str) -> Result<String,
     validate(path)?;
     let patch = target.run(root, PATCH_FLAGS, path, 1024 * 1024)?;
     check_patch(patch)
+}
+
+fn read_git_blob(root: &Path, spec: &str) -> Result<String, String> {
+    let exists = git_command(root)
+        .args(["cat-file", "-e", spec])
+        .stdout(Stdio::null())
+        .status()
+        .map_err(|_| "noGit")?
+        .success();
+    if !exists {
+        return Ok(String::new());
+    }
+    let text = git(root, &["show", spec], 1024 * 1024)?;
+    if text.contains('\0') {
+        return Err("binary".into());
+    }
+    Ok(text)
+}
+
+fn read_worktree_file(root: &Path, path: &str) -> Result<String, String> {
+    let root = root.canonicalize().map_err(|_| "read")?;
+    let resolved = match crate::workspace::resolve(&root, path) {
+        Ok(file) => file,
+        Err(_) => {
+            if !root.join(path).exists() {
+                return Ok(String::new());
+            }
+            return Err("read".into());
+        }
+    };
+    if !resolved.is_file() {
+        return Err("read".into());
+    }
+    let file = std::fs::File::open(resolved).map_err(|_| "read")?;
+    let mut bytes = Vec::new();
+    file.take(1024 * 1024 + 1)
+        .read_to_end(&mut bytes)
+        .map_err(|_| "read")?;
+    if bytes.len() > 1024 * 1024 {
+        return Err("large".into());
+    }
+    if bytes.contains(&0) {
+        return Err("binary".into());
+    }
+    String::from_utf8(bytes).map_err(|_| "binary".into())
+}
+
+pub fn diff_files(
+    root: &Path,
+    path: &str,
+    staged: bool,
+    scope: Option<(&str, &str)>,
+) -> Result<DiffFileContents, String> {
+    if path.contains('\0') {
+        return Err("read".into());
+    }
+    validate(path)?;
+    ensure_repo(root)?;
+    let base = git(root, &["rev-parse", "--show-prefix"], 65536)?;
+    let prefix = base.strip_suffix('\n').unwrap_or(&base);
+    let repo_path = format!("{prefix}{path}");
+    match scope {
+        Some((kind, reference)) => match resolve_compare(root, kind, reference)? {
+            Compare::Root(sha) => Ok(DiffFileContents {
+                old_contents: String::new(),
+                new_contents: read_git_blob(root, &format!("{sha}:{repo_path}"))?,
+            }),
+            Compare::Pair(parent, sha) => Ok(DiffFileContents {
+                old_contents: read_git_blob(root, &format!("{parent}:{repo_path}"))?,
+                new_contents: read_git_blob(root, &format!("{sha}:{repo_path}"))?,
+            }),
+            Compare::Range(_) => {
+                let full_ref = format!("refs/heads/{reference}");
+                let base_sha = git(root, &["merge-base", &full_ref, "HEAD"], 65536)?;
+                let base_sha = base_sha.trim_end_matches(['\r', '\n']);
+                Ok(DiffFileContents {
+                    old_contents: read_git_blob(root, &format!("{base_sha}:{repo_path}"))?,
+                    new_contents: read_git_blob(root, &format!("HEAD:{repo_path}"))?,
+                })
+            }
+        },
+        None if staged => Ok(DiffFileContents {
+            old_contents: read_git_blob(root, &format!("HEAD:{repo_path}"))?,
+            new_contents: read_git_blob(root, &format!(":{repo_path}"))?,
+        }),
+        None => Ok(DiffFileContents {
+            old_contents: read_git_blob(root, &format!(":{repo_path}"))?,
+            new_contents: read_worktree_file(root, path)?,
+        }),
+    }
 }
 
 enum Compare {

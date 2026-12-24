@@ -45,7 +45,7 @@ export default function DocumentPreview({ kind, project, page, current }: Props)
       {kind === "pdf"
         ? <PdfViewer size={info.size} read={read} position={position} current={current} onError={fail}
             t={t} matchReaderShortcut={event => matchShortcut(event, "reader")} />
-        : <OpenXmlOfficeViewer kind={kind} size={info.size} read={read} onError={fail} />}
+        : <OpenXmlOfficeViewer kind={kind} size={info.size} read={read} current={current} onError={fail} />}
     </Suspense>
   </div>;
 }

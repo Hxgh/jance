@@ -959,3 +959,75 @@ fn actions_discard_restores_worktree_preserves_index_and_removes_untracked() {
         "stale"
     );
 }
+
+#[test]
+fn diff_files_loads_worktree_staged_commit_and_branch_contents() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path();
+    let sub = root.join("nested");
+    fs::create_dir(&sub).unwrap();
+    run(root, &["init", "-b", "main"]);
+
+    fs::write(sub.join("a.txt"), "line1\nline2\n").unwrap();
+    run(root, &["add", "."]);
+    run(root, &["commit", "-m", "base"]);
+    let c0 = output(root, &["rev-parse", "HEAD"]).trim().to_owned();
+
+    run(root, &["checkout", "-b", "feat"]);
+    fs::write(sub.join("a.txt"), "line1\nfeat\n").unwrap();
+    run(root, &["add", "."]);
+    run(root, &["commit", "-m", "feat"]);
+    let c1 = output(root, &["rev-parse", "HEAD"]).trim().to_owned();
+
+    // Commit scope: parent vs commit, and root commit (empty old)
+    assert_eq!(
+        diff_files(&sub, "a.txt", false, Some(("commit", &c0))).unwrap(),
+        DiffFileContents {
+            old_contents: String::new(),
+            new_contents: "line1\nline2\n".into(),
+        }
+    );
+    assert_eq!(
+        diff_files(&sub, "a.txt", false, Some(("commit", &c1))).unwrap(),
+        DiffFileContents {
+            old_contents: "line1\nline2\n".into(),
+            new_contents: "line1\nfeat\n".into(),
+        }
+    );
+
+    // Branch merge-base scope
+    assert_eq!(
+        diff_files(&sub, "a.txt", false, Some(("branch", "main"))).unwrap(),
+        DiffFileContents {
+            old_contents: "line1\nline2\n".into(),
+            new_contents: "line1\nfeat\n".into(),
+        }
+    );
+
+    // Staged vs worktree
+    fs::write(sub.join("a.txt"), "line1\nstaged\n").unwrap();
+    run(root, &["add", "."]);
+    fs::write(sub.join("a.txt"), "line1\nworking\n").unwrap();
+    assert_eq!(
+        diff_files(&sub, "a.txt", true, None).unwrap(),
+        DiffFileContents {
+            old_contents: "line1\nfeat\n".into(),
+            new_contents: "line1\nstaged\n".into(),
+        }
+    );
+    assert_eq!(
+        diff_files(&sub, "a.txt", false, None).unwrap(),
+        DiffFileContents {
+            old_contents: "line1\nstaged\n".into(),
+            new_contents: "line1\nworking\n".into(),
+        }
+    );
+
+    // Reject path traversal & binary
+    assert!(diff_files(&sub, "../outside", false, None).is_err());
+    fs::write(sub.join("bin.dat"), b"\0abc").unwrap();
+    assert_eq!(
+        diff_files(&sub, "bin.dat", false, None).unwrap_err(),
+        "binary"
+    );
+}

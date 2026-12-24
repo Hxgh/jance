@@ -4,7 +4,7 @@ import { hasSource } from "../viewers/filePreviewMode";
 import { FileTree, useFileTree, useFileTreeSearch, useFileTreeSelector } from "@pierre/trees/react";
 import { canOpen, listDirectory, fileAction, type Change, type Project } from "../core/bridge";
 import type { GitStatus } from "@pierre/trees";
-import { errorMessage, type Translate } from "../core/i18n";
+import { errorMessage, pierreTreeLabels, type Translate } from "../core/i18n";
 import type { Action, Group } from "../core/tabs";
 
 import { T3_PIERRE_ICONS } from "~/pierre-icons";
@@ -13,6 +13,26 @@ import { useRenderedAppearance } from "~/hooks/useTheme";
 import { useShortcuts } from "../core/shortcuts";
 import { Tooltip } from "~/components/ui/tooltip";
 import { ChevronsDownUp, ChevronsUpDown, RefreshCw, Search, X } from "lucide-react";
+
+const TREE_UNSAFE_CSS = `${PIERRE_TREE_UNSAFE_CSS}
+  [data-file-tree-sticky-overlay-content="true"] {
+    background-color: var(--background);
+    box-shadow: 0 1px 0 color-mix(in srgb, currentColor 10%, transparent);
+  }
+`;
+
+// Remember expanded folder paths per workspace root across drawer unmount/remount
+// (e.g. toggling to Git review and back to Files).
+const rememberedExpanded = new Map<string, Set<string>>();
+
+function expandedSet(root: string) {
+  let set = rememberedExpanded.get(root);
+  if (!set) {
+    set = new Set<string>();
+    rememberedExpanded.set(root, set);
+  }
+  return set;
+}
 
 async function listing(id: number, directory: string) {
   const paths = await listDirectory(id, directory);
@@ -30,7 +50,7 @@ export function FileBrowserPanel({ search, project, changes, selected, t, dispat
     for (const dir of result.unloadedDirectories) folders.current.add(dir);
     return result;
   }
-  const { id, updates } = project;
+  const { id, root, updates } = project;
   const resolvedTheme = useRenderedAppearance();
   const syncing = useRef(false);
   const loaded = useRef(new Set<string>());
@@ -40,12 +60,18 @@ export function FileBrowserPanel({ search, project, changes, selected, t, dispat
   const { model } = useFileTree({
     paths: [],
     density: "compact",
+    stickyFolders: true,
     flattenEmptyDirectories: true,
     initialExpansion: "closed",
     search: false,
     fileTreeSearchMode: "hide-non-matches",
     icons: T3_PIERRE_ICONS,
-    unsafeCSS: PIERRE_TREE_UNSAFE_CSS,
+    unsafeCSS: TREE_UNSAFE_CSS,
+    onExpandedChange: (path, isExpanded) => {
+      const store = expandedSet(root);
+      if (isExpanded) store.add(path);
+      else store.delete(path);
+    },
     onSelectionChange: (selectedPaths) => {
       if (syncing.current) return;
       const selectedPath = selectedPaths.at(-1);
@@ -67,6 +93,7 @@ export function FileBrowserPanel({ search, project, changes, selected, t, dispat
     treeSearch.close();
     if (expanded || expansion.current) {
       expansion.current = null;
+      expandedSet(root).clear();
       model.setExpandedPaths([]);
       return;
     }
@@ -120,8 +147,28 @@ export function FileBrowserPanel({ search, project, changes, selected, t, dispat
   }, [model, id]);
 
   useEffect(() => {
-    model.setLabels({ folderLoading: t("loading"), folderLoadError: t("read") });
+    model.setLabels(pierreTreeLabels(t));
   }, [model, t]);
+
+  useEffect(() => {
+    const saved = [...expandedSet(root)].sort((a, b) => a.split("/").length - b.split("/").length);
+    if (!saved.length) return;
+    const remaining = new Set(saved);
+    let active = true;
+    const restore = () => {
+      if (!active || !remaining.size) return;
+      for (const dir of [...remaining]) {
+        const item = model.getItem(dir);
+        if (!item || !("expand" in item)) continue;
+        remaining.delete(dir);
+        if (!item.isExpanded()) item.expand();
+      }
+      if (!remaining.size) active = false;
+    };
+    const stop = model.subscribe(() => { if (active) queueMicrotask(restore); });
+    restore();
+    return () => { active = false; stop(); };
+  }, [model, root]);
 
   useEffect(() => {
     let active = true;

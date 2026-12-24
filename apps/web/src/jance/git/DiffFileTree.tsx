@@ -3,15 +3,28 @@ import { ChevronDown, ChevronRight, ChevronsDownUp, ChevronsUpDown, File, Folder
 import { FileTree, useFileTree, useFileTreeSelector } from "@pierre/trees/react";
 import { Tooltip } from "~/components/ui/tooltip";
 import type { Change, DiffFile } from "../core/bridge";
-import { useMessages } from "../core/i18n";
+import { pierreTreeLabels, useMessages } from "../core/i18n";
 import { useRenderedAppearance } from "~/hooks/useTheme";
 import { T3_PIERRE_ICONS } from "~/pierre-icons";
 import { PIERRE_TREE_UNSAFE_CSS, pierreTreeStyle, titleClippedPierreTreeRow } from "~/pierre-tree-theme";
 import { buildDiffFileTreeRows, diffItemId } from "./diffFileTree.logic";
 import { GitCommitDock, type GitActions } from "./GitCommitDock";
 
-export function PierreDiffFileTree({ changes, onSelect, onOpen, onDiff, onStage, onDiscard, blocked, headerTitle, headerActions }: {
-  changes:readonly Change[]; onSelect:(path:string, staged?:boolean) => void;
+const DIFF_TREE_UNSAFE_CSS = `${PIERRE_TREE_UNSAFE_CSS}
+  [data-file-tree-sticky-overlay-content="true"] {
+    background-color: var(--background);
+    box-shadow: 0 1px 0 color-mix(in srgb, currentColor 10%, transparent);
+  }
+  [data-item-section="decoration"] {
+    font-family: var(--font-mono);
+    font-size: 10.5px;
+    font-variant-numeric: tabular-nums;
+    padding-left: 6px;
+  }
+`;
+
+export function PierreDiffFileTree({ changes, files, onSelect, onOpen, onDiff, onStage, onDiscard, blocked, headerTitle, headerActions }: {
+  changes:readonly Change[]; files?:readonly DiffFile[]; onSelect:(path:string, staged?:boolean) => void;
   onOpen?:(path:string) => void; onDiff:(file:Change) => void;
   onStage?:(file:Change) => void; onDiscard?:(file:Change) => void; blocked?:boolean;
   headerTitle?:string; headerActions?:ReactNode;
@@ -20,12 +33,37 @@ export function PierreDiffFileTree({ changes, onSelect, onOpen, onDiff, onStage,
   const appearance = useRenderedAppearance();
   const rows = useMemo(() => buildDiffFileTreeRows(changes), [changes]);
   const paths = rows.filter(row => row.change).map(row => row.path);
+  const statsByPath = useMemo(() => {
+    const map = new Map<string, { additions:number; deletions:number }>();
+    for (const file of files ?? []) {
+      if (file.error || !file.patch || (file.additions === 0 && file.deletions === 0)) continue;
+      const prev = map.get(file.path);
+      map.set(file.path, {
+        additions: (prev?.additions ?? 0) + file.additions,
+        deletions: (prev?.deletions ?? 0) + file.deletions,
+      });
+    }
+    return map;
+  }, [files]);
+  const statsRef = useRef(statsByPath);
+  statsRef.current = statsByPath;
   const select = useRef(onSelect);
   select.current = onSelect;
   const { model } = useFileTree({
-    paths:[], initialExpansion:"open", density:"compact", search:false,
-    icons:T3_PIERRE_ICONS, unsafeCSS:PIERRE_TREE_UNSAFE_CSS,
+    paths:[], initialExpansion:"open", density:"compact", stickyFolders:true, search:false,
+    icons:T3_PIERRE_ICONS, unsafeCSS:DIFF_TREE_UNSAFE_CSS,
     composition:{ contextMenu:{ triggerMode:"right-click" } },
+    renderRowDecoration: ({ item }) => {
+      if (item.kind !== "file") return null;
+      const stat = statsRef.current.get(item.path);
+      if (!stat) return null;
+      const parts = [
+        ...(stat.additions > 0 ? [{ text: `+${stat.additions}`, color: "var(--diff-addition-foreground)" }] : []),
+        ...(stat.additions > 0 && stat.deletions > 0 ? [{ text: " " }] : []),
+        ...(stat.deletions > 0 ? [{ text: `−${stat.deletions}`, color: "var(--diff-deletion-foreground)" }] : []),
+      ];
+      return { text: parts.map(part => part.text).join(""), parts };
+    },
     onSelectionChange: selected => {
       const path = selected.at(-1);
       if (path && !path.endsWith("/")) select.current(path);
@@ -35,6 +73,9 @@ export function PierreDiffFileTree({ changes, onSelect, onOpen, onDiff, onStage,
   const title = t(expanded ? "collapseAll" : "expandAll");
   const previous = useRef<string[]>([]);
   useEffect(() => {
+    model.setLabels(pierreTreeLabels(t));
+  }, [model, t]);
+  useEffect(() => {
     if (paths.length !== previous.current.length || paths.some((path, i) => previous.current[i] !== path)) {
       model.resetPaths(paths);
       previous.current = paths;
@@ -43,7 +84,7 @@ export function PierreDiffFileTree({ changes, onSelect, onOpen, onDiff, onStage,
       path:change.path, status:change.status === "?" ? "untracked" as const : change.status === "A" ? "added" as const
         : change.status === "D" ? "deleted" as const : "modified" as const,
     }] : []));
-  }, [model, rows]);
+  }, [model, rows, statsByPath]);
 
   return <div className="file-browser-panel min-h-0 flex-1 flex flex-col" data-allow-contextmenu
     onContextMenu={event => event.preventDefault()}>
@@ -173,7 +214,7 @@ export function GitReviewDrawer({ changes, files, actions, onSelect, onOpen, onD
       if (!(event.target instanceof HTMLTextAreaElement)) event.preventDefault();
     }}>
     {drawerMode === "tree" ? (
-      <PierreDiffFileTree changes={changes} onSelect={onSelect} onOpen={onOpen} onDiff={onDiff}
+      <PierreDiffFileTree changes={changes} files={files} onSelect={onSelect} onOpen={onOpen} onDiff={onDiff}
         onStage={file => void perform(file.staged ? "unstage" : "stage", [file])}
         onDiscard={canDiscard ? file => void perform("discard", [file]) : undefined}
         blocked={indexBlocked} headerTitle={t("changes")} headerActions={viewToggle} />

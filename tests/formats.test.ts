@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { findCell, hasSource, previewKind, safeDiagram } from "../apps/web/src/jance/viewers/filePreviewMode.ts";
+import { findCell, hasSource, previewKind, resolveMarkdownPath, safeDiagram, slugifyHeading } from "../apps/web/src/jance/viewers/filePreviewMode.ts";
 import { filePreviewKind } from "../packages/shared/src/filePreview.ts";
 import { parseDelimitedPreview } from "../packages/shared/src/delimitedPreview.ts";
 
@@ -54,4 +54,29 @@ test("diagram previews skip metadata, remote resources and oversized input", () 
     "<img src='x'>", "A@{ img: 'a' }", "url(file:///tmp/img)", "x".repeat(65537)]) {
     assert.ok(!safeDiagram(source));
   }
+});
+
+test("markdown relative path resolution enforces workspace boundaries and rejects schemes", () => {
+  assert.equal(resolveMarkdownPath("docs/guide.md", "./img/arch.png"), "docs/img/arch.png");
+  assert.equal(resolveMarkdownPath("docs/sub/guide.md", "../README.md#intro"), "docs/README.md");
+  assert.equal(resolveMarkdownPath("docs/guide.md", "../assets/%E5%9B%BE%201.svg?v=1"), "assets/图 1.svg");
+  for (const unsafe of [
+    "",
+    "#only-anchor",
+    "https://example.com/a.png",
+    "http://localhost/a.png",
+    "data:image/png;base64,abc",
+    "file:///etc/passwd",
+    "javascript:alert(1)",
+    "//cdn.example.com/x.png",
+    "/etc/passwd",
+    "C:\\Windows\\win.ini",
+    "../../escape.md",
+    "../%2e%2e/escape.md",
+    "bad\0name.png",
+    "%E0%A4%A",
+  ]) {
+    assert.equal(resolveMarkdownPath("docs/guide.md", unsafe), null, unsafe);
+  }
+  assert.equal(slugifyHeading(" 1. 快速上手 (Quick Start)! "), "1-快速上手-quick-start");
 });

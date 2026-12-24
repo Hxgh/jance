@@ -29,9 +29,9 @@ const Switcher = lazy(() => import("./Switcher").then(m => ({ default: m.Switche
 const OpenPathDialog = lazy(() => import("./OpenPathDialog").then(m => ({ default: m.OpenPathDialog })));
 function BrandMark() {
   return <svg className="brand" viewBox="0 0 64 64" fill="currentColor" aria-hidden="true">
-    <polygon points="8,14.5 21,9.5 21,49.5 8,54.5" />
-    <polygon points="25.5,9.5 38.5,14.5 38.5,54.5 25.5,49.5" />
-    <polygon points="43,14.5 56,9.5 56,49.5 43,54.5" />
+    <polygon points="8,14.5 21,9.5 21,49.5 8,54.5" fillOpacity="1" />
+    <polygon points="25.5,9.5 38.5,14.5 38.5,54.5 25.5,49.5" fillOpacity="0.65" />
+    <polygon points="43,14.5 56,9.5 56,49.5 43,54.5" fillOpacity="0.34" />
   </svg>;
 }
 

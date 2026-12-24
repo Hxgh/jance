@@ -146,6 +146,97 @@
   width: min(300px, calc(100% - 24px));
 }
 
+.pdf-outline {
+  position: absolute;
+  top: 8px;
+  left: 10px;
+  bottom: 10px;
+  z-index: 19;
+  display: flex;
+  flex-direction: column;
+  width: min(260px, calc(100% - 24px));
+  max-height: calc(100% - 18px);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  background: var(--popover);
+  color: var(--popover-foreground);
+  box-shadow: 0 12px 32px light-dark(rgb(0 0 0 / 0.14), rgb(0 0 0 / 0.55));
+  overflow: hidden;
+}
+
+.pdf-outline-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex: none;
+  height: 30px;
+  padding: 0 6px 0 10px;
+  border-bottom: 1px solid var(--border);
+  font-size: 11.5px;
+  font-weight: 500;
+  color: var(--muted-foreground);
+}
+
+.pdf-outline-header > button {
+  display: grid;
+  place-items: center;
+  width: 22px;
+  height: 22px;
+  border: 0;
+  border-radius: 4px;
+  background: transparent;
+  color: inherit;
+  cursor: pointer;
+}
+
+.pdf-outline-header > button:hover {
+  background: var(--hover);
+  color: var(--foreground);
+}
+
+.pdf-outline-header > button > svg {
+  width: 13px;
+  height: 13px;
+}
+
+.pdf-outline-scroll {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  padding: 4px;
+}
+
+.pdf-outline-list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.pdf-outline-item {
+  display: flex;
+  align-items: center;
+  width: 100%;
+  min-height: 25px;
+  padding: 3px 8px;
+  border: 0;
+  border-radius: 4px;
+  background: transparent;
+  color: var(--foreground);
+  font: 12px/1.35 var(--font-sans);
+  text-align: left;
+  cursor: pointer;
+}
+
+.pdf-outline-item:hover {
+  background: var(--hover);
+}
+
+.pdf-outline-item > span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
 .pdf-find {
   position: static;
   width: 100%;

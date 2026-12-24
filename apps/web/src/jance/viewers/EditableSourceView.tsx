@@ -8,6 +8,7 @@ import { useRenderedAppearance } from "~/hooks/useTheme";
 import { useDiffThemeName } from "~/lib/diffRendering";
 import { PREFERRED_HIGHLIGHTER } from "~/lib/syntaxHighlighting";
 import { beginComposition, updateDraft, type Draft } from "../core/drafts";
+import { PierrePool } from "../core/pierrePool";
 import type { Page } from "../core/tabs";
 import { preserveCompositionRow } from "./editorComposition";
 
@@ -59,7 +60,7 @@ export default function EditableSourceView({ draft, page, wrap, ref, finish }: {
     },
   }), []);
 
-  return <EditProvider createEditor={createEditor}>
+  return <PierrePool><EditProvider createEditor={createEditor}>
     <div ref={root} className="flex min-h-0 flex-1" onKeyDownCapture={event => {
       // Pierre binds Escape to simplifySelection, even with a single caret.
       // Leave search, IME and real selections to the editor first.
@@ -74,7 +75,7 @@ export default function EditableSourceView({ draft, page, wrap, ref, finish }: {
     }}>
       <Virtualizer className="file-preview-virtualizer min-h-0 flex-1 overflow-auto"
         config={{ overscrollSize:600, intersectionObserverMargin:1200 }}>
-        <File file={externalFile} edit={ready} className="min-h-full"
+        <File file={externalFile} edit={ready} editStateKey={`${draft.key}:${draft.baseRevision}`} className="min-h-full"
           editorOptions={{
             searchPanel:"editor",
             onAttach: instance => {
@@ -87,7 +88,7 @@ export default function EditableSourceView({ draft, page, wrap, ref, finish }: {
             onComplete: () => { editor.current = null; },
           }}
           onEditChange={({ editor, file }) => {
-            if (edited === null && normalizeLineBreaks(file.contents) === normalizeLineBreaks(externalFile.contents)) {
+            if (!draft.dirty && edited === null && normalizeLineBreaks(file.contents) === normalizeLineBreaks(externalFile.contents)) {
               editor.getEditState()?.document?.clearHistory();
               return;
             }
@@ -102,5 +103,5 @@ export default function EditableSourceView({ draft, page, wrap, ref, finish }: {
           }} />
       </Virtualizer>
     </div>
-  </EditProvider>;
+  </EditProvider></PierrePool>;
 }

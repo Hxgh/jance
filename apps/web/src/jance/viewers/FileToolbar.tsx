@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { Braces, Check, Code, Copy, Ellipsis, Eye, Pencil, RotateCcw, Save } from "lucide-react";
+import { Braces, Check, Code, Copy, Ellipsis, Eye, Pencil, Play, RotateCcw, Save } from "lucide-react";
 import { Tooltip } from "~/components/ui/tooltip";
 import { FileBreadcrumbs } from "../explorer/FileBreadcrumbs";
 import { OpenInPicker } from "../explorer/OpenInPicker";
@@ -34,7 +34,8 @@ export function FileToolbar({ project, path, navigate, text, pageOnly, source, w
     catch (detail) { window.dispatchEvent(new CustomEvent("file-error", { detail })); }
   };
   const run = command ?? (name => window.dispatchEvent(new CustomEvent("reader-command", { detail:name })));
-  const readable = text !== undefined || kind === "pdf";
+  const readable = text !== undefined || kind === "pdf" || kind === "docx" || kind === "xlsx" || kind === "pptx";
+  const canFind = text !== undefined || kind === "pdf" || kind === "docx" || kind === "xlsx";
   const editLabel = t(editing ? "finishEdit" : "edit");
   return <div className="file-subheader">
     <FileBreadcrumbs project={project} path={path} navigate={navigate} />
@@ -47,6 +48,9 @@ export function FileToolbar({ project, path, navigate, text, pageOnly, source, w
           <button aria-label={t("save")} disabled={saving} onClick={() => run("save")}><Save /></button>
         </Tooltip>
       </>}
+      {kind === "pptx" && <Tooltip label={t("slideshow")}>
+        <button type="button" aria-label={t("slideshow")} onClick={() => run("slideshow")}><Play /></button>
+      </Tooltip>}
       {editing !== undefined && <Tooltip label={editLabel + " · " + shortcut("edit")}>
         <button aria-label={editLabel} aria-pressed={editing} onClick={() => run("edit")}><Pencil /></button>
       </Tooltip>}
@@ -65,7 +69,7 @@ export function FileToolbar({ project, path, navigate, text, pageOnly, source, w
         <MenuPopup className="crumb-menu" align="end" finalFocus={false}>
           {readable && <>
             {(["find","goLine","larger","smaller","reset"] as const).map(name =>
-              (name !== "goLine" || text !== undefined) && <MenuItem key={name} onClick={() => run(name)}>
+              (name !== "goLine" || text !== undefined) && (name !== "find" || canFind) && <MenuItem key={name} onClick={() => run(name)}>
                 {t(name)}<kbd className="ml-auto">{shortcut(name)}</kbd>
               </MenuItem>)}
             {wrap !== undefined && <MenuItem closeOnClick={false} onClick={() => run("wrap")}>

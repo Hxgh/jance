@@ -16,7 +16,7 @@ import {
   type PDFPageProxy,
   type RenderTask,
 } from "pdfjs-dist";
-import { ChevronDown, ChevronUp, Lock, Minus, Plus, Search, X } from "lucide-react";
+import { ChevronDown, ChevronUp, ListTree, Lock, Minus, Plus, RotateCw, Search, X } from "lucide-react";
 import { Button } from "~/components/ui/button";
 import { Tooltip } from "~/components/ui/tooltip";
 import { isElementOfAnyWindow } from "~/lib/ownerWindow";
@@ -71,6 +71,43 @@ type PdfLink = { box: readonly [number, number, number, number] } & (
   | { page: number }
 );
 
+type PdfOutlineNode = {
+  title: string;
+  dest: unknown;
+  items: readonly PdfOutlineNode[];
+};
+
+function PdfOutlineList({
+  items,
+  depth,
+  onSelect,
+}: {
+  items: readonly PdfOutlineNode[];
+  depth: number;
+  onSelect: (dest: unknown) => void;
+}) {
+  return (
+    <ul className="pdf-outline-list">
+      {items.map((item, idx) => (
+        <li key={`${depth}:${idx}:${item.title}`}>
+          <button
+            type="button"
+            className="pdf-outline-item"
+            style={{ paddingLeft: `${10 + depth * 12}px` }}
+            title={item.title}
+            onClick={() => onSelect(item.dest)}
+          >
+            <span>{item.title}</span>
+          </button>
+          {item.items.length > 0 && (
+            <PdfOutlineList items={item.items} depth={depth + 1} onSelect={onSelect} />
+          )}
+        </li>
+      ))}
+    </ul>
+  );
+}
+
 async function pdfLinkPage(pdf: PDFDocumentProxy, dest: unknown): Promise<number | null> {
   const explicit: unknown = typeof dest === "string" ? await pdf.getDestination(dest) : dest;
   if (!Array.isArray(explicit)) return null;
@@ -84,6 +121,7 @@ function PdfPage(props: {
   document: PDFDocumentProxy;
   index: number;
   width: number;
+  rotation: number;
   query: string;
   pageLabel: string;
   linkPageLabel: (page: number) => string;
@@ -100,7 +138,7 @@ function PdfPage(props: {
   onSizeRef.current = props.onSize;
   onErrorRef.current = props.onError;
 
-  const { document: pdf, index, width, query, pageLabel, linkPageLabel, onPageLink } = props;
+  const { document: pdf, index, width, rotation, query, pageLabel, linkPageLabel, onPageLink } = props;
 
   useEffect(() => {
     const node = canvas.current;
@@ -134,9 +172,10 @@ function PdfPage(props: {
         page.cleanup();
         return;
       }
-      const natural = page.getViewport({ scale: 1 });
+      const pageRotation = (page.rotate + rotation) % 360;
+      const natural = page.getViewport({ scale: 1, rotation: pageRotation });
       onSizeRef.current(index, natural.height / natural.width);
-      const viewport = page.getViewport({ scale: width / natural.width });
+      const viewport = page.getViewport({ scale: width / natural.width, rotation: pageRotation });
       const ratio = Math.min(
         2,
         window.devicePixelRatio || 1,
@@ -227,7 +266,7 @@ function PdfPage(props: {
         loadedPage?.cleanup();
       });
     };
-  }, [pdf, index, width]);
+  }, [pdf, index, width, rotation]);
 
   useEffect(() => {
     const node = text.current;
@@ -322,6 +361,9 @@ export default function PdfViewer({ size, read, position, current, onError, t, m
   const reportedErrorRef = useRef(false);
 
   const [ratios, setRatios] = useState<readonly number[]>([]);
+  const [rotation, setRotation] = useState(0);
+  const [outline, setOutline] = useState<readonly PdfOutlineNode[]>([]);
+  const [outlineOpen, setOutlineOpen] = useState(false);
   const [zoom, setZoom] = useState<number | null>(() => viewMemory.get(position)?.zoom ?? null);
   const [pageWidth, setPageWidth] = useState(612);
   const [viewport, setViewport] = useState({ width: 600, height: 800 });
@@ -348,6 +390,8 @@ export default function PdfViewer({ size, read, position, current, onError, t, m
   viewportRef.current = viewport;
   const zoomRef = useRef(zoom);
   zoomRef.current = zoom;
+  const rotationRef = useRef(rotation);
+  rotationRef.current = rotation;
 
   const zoomAnchor = useRef<{
     page: number;
@@ -398,6 +442,9 @@ export default function PdfViewer({ size, read, position, current, onError, t, m
     setIncorrectPassword(null);
     setPasswordDraft("");
     setRatios([]);
+    setRotation(0);
+    setOutline([]);
+    setOutlineOpen(false);
     setPageDraft(null);
     setFindOpen(false);
     setQuery("");
@@ -508,6 +555,11 @@ export default function PdfViewer({ size, read, position, current, onError, t, m
           ),
         );
         setPdf(document);
+        void document.getOutline().then((items) => {
+          if (!disposed && Array.isArray(items) && items.length > 0) {
+            setOutline(items as readonly PdfOutlineNode[]);
+          }
+        }).catch(() => undefined);
       })
       .catch((cause: unknown) => {
         if (disposed || transportFailed) return;
@@ -832,7 +884,7 @@ export default function PdfViewer({ size, read, position, current, onError, t, m
 
         for (let index = 0; index < pdf.numPages; index++) {
           const page = await pdf.getPage(index + 1);
-          const pageSize = page.getViewport({ scale: 1 });
+          const pageSize = page.getViewport({ scale: 1, rotation: (page.rotate + rotationRef.current) % 360 });
           sizes.push(pageSize.height / pageSize.width);
           if (cancelled) return;
           const text = pages[index] ?? pdfPageText((await page.getTextContent()).items);
@@ -882,6 +934,26 @@ export default function PdfViewer({ size, read, position, current, onError, t, m
     showPage(matches[next]!);
   };
 
+  const rotateClockwise = () => {
+    if (!pdf) return;
+    const nextRotation = (rotation + 90) % 360;
+    setRotation(nextRotation);
+    setRatios((old) => old.map((ratio) => (ratio > 0 ? 1 / ratio : ratio)));
+    void pdf.getPage(1).then((firstPage) => {
+      const vp = firstPage.getViewport({ scale: 1, rotation: (firstPage.rotate + nextRotation) % 360 });
+      setPageWidth(vp.width);
+    }).catch(() => undefined);
+  };
+
+  const jumpToOutline = (dest: unknown) => {
+    if (!pdf || !dest) return;
+    void pdfLinkPage(pdf, dest).then((target) => {
+      if (target !== null && target >= 0 && target < pdf.numPages) {
+        showPage(target);
+      }
+    }).catch(() => undefined);
+  };
+
   const commitPageDraft = (raw: string) => {
     if (!pdf) return;
     const target = parsePdfPageInput(raw, pdf.numPages);
@@ -920,6 +992,8 @@ export default function PdfViewer({ size, read, position, current, onError, t, m
   const prevMatchLabel = zh ? "上一个匹配" : "Previous match";
   const nextMatchLabel = zh ? "下一个匹配" : "Next match";
   const searchingLabel = zh ? "正在查找…" : "Searching…";
+  const outlineLabel = zh ? "文档目录" : "Outline";
+  const rotateLabel = zh ? "顺时针旋转 90°" : "Rotate 90°";
 
   return (
     <div
@@ -937,11 +1011,31 @@ export default function PdfViewer({ size, read, position, current, onError, t, m
           event.preventDefault();
           event.stopPropagation();
           closeFind();
+        } else if (outlineOpen && event.key === "Escape") {
+          event.preventDefault();
+          event.stopPropagation();
+          setOutlineOpen(false);
         }
       }}
     >
       {ready && (
         <div className="pdf-toolbar">
+          {outline.length > 0 && (
+            <>
+              <Tooltip label={outlineLabel}>
+                <Button
+                  size="icon-xs"
+                  variant={outlineOpen ? "secondary" : "ghost-muted"}
+                  aria-label={outlineLabel}
+                  aria-pressed={outlineOpen}
+                  onClick={() => setOutlineOpen((open) => !open)}
+                >
+                  <ListTree />
+                </Button>
+              </Tooltip>
+              <span className="pdf-toolbar-sep" aria-hidden="true" />
+            </>
+          )}
           <div className="pdf-page-status">
             <input
               type="text"
@@ -1040,6 +1134,16 @@ export default function PdfViewer({ size, read, position, current, onError, t, m
             </Button>
           </Tooltip>
           <span className="pdf-toolbar-sep" aria-hidden="true" />
+          <Tooltip label={rotateLabel}>
+            <Button
+              size="icon-xs"
+              variant="ghost-muted"
+              aria-label={rotateLabel}
+              onClick={rotateClockwise}
+            >
+              <RotateCw />
+            </Button>
+          </Tooltip>
           <Tooltip label={t("find")}>
             <Button
               size="icon-xs"
@@ -1055,6 +1159,24 @@ export default function PdfViewer({ size, read, position, current, onError, t, m
       )}
 
       <div className="pdf-stage">
+        {ready && outlineOpen && outline.length > 0 && (
+          <aside className="pdf-outline" aria-label={outlineLabel}>
+            <div className="pdf-outline-header">
+              <span>{outlineLabel}</span>
+              <button
+                type="button"
+                aria-label={closeFindLabel}
+                title={closeFindLabel}
+                onClick={() => setOutlineOpen(false)}
+              >
+                <X />
+              </button>
+            </div>
+            <div className="pdf-outline-scroll scroll-view">
+              <PdfOutlineList items={outline} depth={0} onSelect={jumpToOutline} />
+            </div>
+          </aside>
+        )}
         {ready && findOpen && (
           <div className="pdf-find-wrap">
             <div className="reader-find pdf-find" role="search" aria-label={findLabel}>
@@ -1216,6 +1338,7 @@ export default function PdfViewer({ size, read, position, current, onError, t, m
                     document={pdf}
                     index={index}
                     width={width}
+                    rotation={rotation}
                     query={query}
                     pageLabel={pageLabel(index)}
                     linkPageLabel={pageLabel}

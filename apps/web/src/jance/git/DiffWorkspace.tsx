@@ -231,12 +231,13 @@ export function DiffWorkspace({ project, collection, current, tab, changes, gitE
     <header className="diff-panel-toolbar">{toolbar}</header>
     <div className="diff-panel-stream">
       {current && tree && createPortal(comparison
-        ? <PierreDiffFileTree changes={files} onSelect={select} onDiff={openDiff} />
+        ? <PierreDiffFileTree changes={files} files={files} onSelect={select} onDiff={openDiff} />
         : <GitReviewDrawer changes={changes} files={files} actions={actions}
             onSelect={select} onDiff={openDiff} onOpen={openFile} />, tree)}
       {error ? <div className="message">{errorMessage(t,error)}</div> : !result ? <div className="message">{t("loading")}</div> :
         <Suspense fallback={<div className="message">{t("loading")}</div>}>
-        <MultiFileDiffPanel files={files} current={current} version={result.version} diffStyle={style === "split" ? "split" : "unified"}
+        <MultiFileDiffPanel projectId={project.id} scope={comparison ? scope : undefined}
+          files={files} current={current} version={result.version} diffStyle={style === "split" ? "split" : "unified"}
           showScope={scope === "all"} wrap={wrap === "1"} whitespace={space === "1"} blocked={actions.indexBlocked}
           collapsed={collapsed} toggle={toggle} reveal={reveal} onDiff={openDiff} onOpenFile={comparison ? undefined : openFile}
           onStage={comparison ? undefined : file => void actions.perform(file.staged ? "unstage" : "stage", [file])}

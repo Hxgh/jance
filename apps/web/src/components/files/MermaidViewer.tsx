@@ -39,7 +39,6 @@ function detectDiagramType(pele: Pele, source: string): DiagramType | null {
   }
 }
 
-
 let purifier: ReturnType<typeof DOMPurify> | null = null;
 
 // Diagrams can come from untrusted documents. Pele escapes labels and
@@ -57,27 +56,62 @@ function sanitizeDiagramSvg(svg: string): Node {
   return fragment;
 }
 
+export type MermaidZoomLabels = {
+  readonly zoomIn: string;
+  readonly zoomOut: string;
+  readonly reset: string;
+};
 
-export default function MermaidViewer({ text, allowed = true, errorLabel }: { text: string; allowed?: boolean; errorLabel: string }) {
+export default function MermaidViewer({
+  text,
+  allowed = true,
+  errorLabel,
+  zoom = true,
+  zoomLabels,
+  embedded = false,
+}: {
+  text: string;
+  allowed?: boolean;
+  errorLabel: string;
+  zoom?: boolean;
+  zoomLabels?: MermaidZoomLabels;
+  embedded?: boolean;
+}) {
   const [failed, fail] = useState(false);
   const source = text.trim();
   const core = allowed ? use(loadCore()) : null;
   const type = core?.status === "loaded" ? detectDiagramType(core.pele, source) : null;
   const load = core?.status === "loaded" && type ? use(loadDiagramType(core.pele, type)) : null;
+  const zoomIn = zoomLabels?.zoomIn;
+  const zoomOut = zoomLabels?.zoomOut;
+  const reset = zoomLabels?.reset;
   const mount = useCallback((container: HTMLDivElement | null) => {
     if (!container || load?.status !== "loaded") return;
     try {
       const diagram = load.pele.mount(container, source, {
-        links: false, images: false, zoom: false, autoDirection: false,
-        sanitize: sanitizeDiagramSvg, onError: () => fail(true),
+        links: false,
+        images: false,
+        zoom: zoom
+          ? {
+              always: !embedded,
+              controls: true,
+              labels: zoomIn && zoomOut && reset ? { zoomIn, zoomOut, reset } : undefined,
+            }
+          : false,
+        autoDirection: false,
+        sanitize: sanitizeDiagramSvg,
+        onError: () => fail(true),
       });
       return () => diagram.destroy();
     } catch { fail(true); }
-  }, [load, source]);
+  }, [load, source, zoom, embedded, zoomIn, zoomOut, reset]);
   if (failed || load?.status !== "loaded") {
-    return <div role="alert" className="message">{errorLabel}</div>;
+    return <div role="alert" className={embedded ? "markdown-mermaid-error" : "message"}>{errorLabel}</div>;
+  }
+  if (embedded) {
+    return <div className="mermaid-view is-embedded"><div className="flex w-full justify-center" ref={mount} /></div>;
   }
   return <div className="scroll-view mermaid-view">
-    <div className="flex w-full justify-center" ref={mount} />
+    <div className="flex min-h-full w-full items-start justify-center" ref={mount} />
   </div>;
 }

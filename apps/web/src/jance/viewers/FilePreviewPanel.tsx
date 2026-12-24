@@ -1,9 +1,11 @@
-import { Component, lazy, Suspense, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
+import { Component, lazy, Suspense, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import type { CodeViewHandle } from "@pierre/diffs/react";
-import { X, ChevronLeft, ChevronRight } from "lucide-react";
+import { X, ChevronLeft, ChevronRight, Grid2x2 } from "lucide-react";
+import { Tooltip } from "~/components/ui/tooltip";
 import { absolutePath, gitPatch, readFile, readImage, type Preview, type Project } from "../core/bridge";
 import { dismissSaveError, getDraft, openDraft, revertDraft, saveDraft, useDraft } from "../core/drafts";
 import { errorMessage, saveErrorMessage, useMessages } from "../core/i18n";
+import { PierrePool } from "../core/pierrePool";
 import type { EditorHandle } from "./EditableSourceView";
 import { FileToolbar, type FileTools } from "./FileToolbar";
 import { matchShortcut } from "../core/shortcuts";
@@ -264,8 +266,9 @@ function SourcePanel({ project, page, current, staged, scope, kind, navigate }: 
     : message(errorMessage(t, error))}</>;
   if (data === undefined) return <>{toolbar}{message(t("loading"))}</>;
 
+  const zoomLabels = useMemo(() => ({ zoomIn: t("larger"), zoomOut: t("smaller"), reset: t("reset") }), [t]);
   function render(value: Data) {
-    if ("patch" in value) return <SingleDiffPanel viewerRef={diff} scope={scope} {...value} staged={!!staged} />;
+    if ("patch" in value) return <SingleDiffPanel projectId={id} path={path} viewerRef={diff} scope={scope} {...value} staged={!!staged} />;
     if (value instanceof ArrayBuffer) return <PreviewImageContent fallback={fallback} name={path} data={value} />;
     if (editing && editable && draft) return <EditableSourceView ref={editor} draft={draft} page={page}
       wrap={wrap} finish={() => setEditing(false)} />;
@@ -284,9 +287,9 @@ function SourcePanel({ project, page, current, staged, scope, kind, navigate }: 
     if (!source && svg) return <PreviewImageContent fallback={fallback} name={path} data={value.text} />;
     if (!source && json) return <JsonPreview text={value.text} />;
     if (!source && table) return <DelimitedTablePreview text={value.text} delimiter={kind === "csv" ? "," : "\t"} findRef={tableFind} findCell={findCell} />;
-    if (!source && kind === "mermaid") return <MermaidViewer key={value.text} text={value.text} allowed={safeDiagram(value.text)} errorLabel={t("diagramError")} />;
-    if (!source && kind === "markdown") return <div className="scroll-view"><MarkdownPreview text={value.text} /></div>;
-    return <ReadOnlySourcePreview viewerRef={viewer} wordWrap={wrap} name={path} text={value.text} />;
+    if (!source && kind === "mermaid") return <MermaidViewer key={value.text} text={value.text} allowed={safeDiagram(value.text)} zoom zoomLabels={zoomLabels} errorLabel={t("diagramError")} />;
+    if (!source && kind === "markdown") return <div className="scroll-view"><MarkdownPreview text={value.text} project={project} path={path} navigate={navigate} /></div>;
+    return <PierrePool><ReadOnlySourcePreview viewerRef={viewer} wordWrap={wrap} name={path} text={value.text} /></PierrePool>;
   }
   const closePrompt = () => { setPrompt(undefined); tableFind.current?.("", false); };
   return <>{toolbar}<div ref={holder} className="reader-host">
@@ -340,20 +343,43 @@ function SourcePanel({ project, page, current, staged, scope, kind, navigate }: 
 }
 
 function PreviewImageContent({ data, name, fallback }: { data: ArrayBuffer | string; name: string; fallback: ReactNode }) {
+  const t = useMessages();
   const [src, setSrc] = useState<string>();
   const [invalid, setInvalid] = useState(false);
   const [actual, setActual] = useState(false);
+  const [checker, setChecker] = useState(false);
+  const [dims, setDims] = useState<{ w: number; h: number }>();
   useEffect(() => {
     const url = URL.createObjectURL(new Blob([data], { type: typeof data === "string" ? "image/svg+xml" : "" }));
     setSrc(url);
     setInvalid(false);
+    setDims(undefined);
     return () => URL.revokeObjectURL(url);
   }, [data]);
   if (invalid) return fallback;
-  return <div className="scroll-view flex">
-    {src && <img src={src} alt={name} onError={() => setInvalid(true)}
-      className={actual ? "m-auto max-w-none cursor-zoom-out" : "m-auto max-h-full max-w-full cursor-zoom-in"}
-      onClick={() => setActual(!actual)} />}
+  return <div className={"image-stage" + (checker ? " is-checkerboard" : "")}>
+    <div className="scroll-view flex">
+      {src && <img src={src} alt={name}
+        onLoad={event => {
+          const { naturalWidth: w, naturalHeight: h } = event.currentTarget;
+          if (w && h) setDims({ w, h });
+        }}
+        onError={() => setInvalid(true)}
+        className={actual ? "m-auto max-w-none cursor-zoom-out" : "m-auto max-h-full max-w-full cursor-zoom-in"}
+        onClick={() => setActual(!actual)} />}
+    </div>
+    <div className="image-hud">
+      {dims && <span className="image-dims">{dims.w} × {dims.h}</span>}
+      <button type="button" onClick={() => setActual(!actual)}>
+        {t(actual ? "actualSize" : "fitWindow")}
+      </button>
+      <Tooltip label={t("checkerboard")}>
+        <button type="button" aria-label={t("checkerboard")} aria-pressed={checker}
+          onClick={() => setChecker(value => !value)}>
+          <Grid2x2 />
+        </button>
+      </Tooltip>
+    </div>
   </div>;
 }
 

@@ -111,6 +111,9 @@ export const history = (id: number) => invoke<History>("git_history", { id });
 export const gitChanges = (id: number, scope?: Comparison) => invoke<Change[]>("git_changes", { id, scope });
 export const gitPatch = (id: number, path: string, staged: boolean, scope?: Comparison) =>
   invoke<string>("git_patch", { id, path, staged, scope });
+export type DiffFileContents = { oldContents: string; newContents: string };
+export const gitDiffFiles = (id: number, path: string, staged: boolean, scope?: Comparison) =>
+  invoke<DiffFileContents>("git_diff_files", { id, path, staged, scope });
 export type DiffScope = "all" | "staged" | "unstaged" | Comparison;
 export const gitBatchPatches = (id: number, scope: DiffScope = "all") =>
   invoke<DiffFile[]>("git_batch_patches", { id, scope: typeof scope !== "string" ? scope :

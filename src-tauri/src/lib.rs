@@ -720,6 +720,25 @@ async fn git_patch(
 }
 
 #[tauri::command]
+async fn git_diff_files(
+    window: WebviewWindow,
+    id: u64,
+    path: String,
+    staged: bool,
+    scope: Option<Comparison>,
+) -> Result<git::DiffFileContents, String> {
+    let root = windows::workspace(&window, id)?.directory(id)?;
+    tauri::async_runtime::spawn_blocking(move || {
+        let pair = scope
+            .as_ref()
+            .map(|value| (value.kind.as_str(), value.reference.as_str()));
+        git::diff_files(&root, &path, staged, pair)
+    })
+    .await
+    .map_err(|_| "gitError")?
+}
+
+#[tauri::command]
 async fn git_batch_patches(
     window: WebviewWindow,
     id: u64,
@@ -916,6 +935,7 @@ pub fn run() {
             read_image,
             git_changes,
             git_patch,
+            git_diff_files,
             git_batch_patches
         ]);
     #[cfg(target_os = "macos")]
