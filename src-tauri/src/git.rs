@@ -153,6 +153,23 @@ pub fn metadata_dirs(root: &Path) -> Vec<std::path::PathBuf> {
     .collect()
 }
 
+fn status(root: &Path, path: &str) -> Result<String, String> {
+    git(
+        root,
+        &[
+            "status",
+            "--porcelain=v1",
+            "-z",
+            "--no-renames",
+            "--untracked-files=all",
+            "--ignore-submodules=all",
+            "--",
+            path,
+        ],
+        2 * 1024 * 1024,
+    )
+}
+
 pub fn changes(root: &Path) -> Result<Vec<Change>, String> {
     if !has_metadata(root) {
         return Err("noRepo".into());
@@ -166,20 +183,7 @@ pub fn changes(root: &Path) -> Result<Vec<Change>, String> {
         }
     })?;
     let prefix = base.strip_suffix('\n').unwrap_or(&base);
-    let raw = git(
-        root,
-        &[
-            "status",
-            "--porcelain=v1",
-            "-z",
-            "--no-renames",
-            "--untracked-files=all",
-            "--ignore-submodules=all",
-            "--",
-            ".",
-        ],
-        2 * 1024 * 1024,
-    )?;
+    let raw = status(root, ".")?;
     let mut entries = Vec::new();
     for item in raw.split_terminator('\0') {
         let (xy, path) = item.split_at_checked(3).ok_or("gitError")?;
@@ -218,7 +222,75 @@ pub fn patch(root: &Path, path: &str, staged: bool) -> Result<String, String> {
         args.push("--cached");
     }
     args.extend(["--", path]);
-    check_patch(git(root, &args, 1024 * 1024)?)
+    let patch = git(root, &args, 1024 * 1024)?;
+    if !staged && patch.is_empty() {
+        let raw = status(root, path)?;
+        if let Some(entry) = raw.strip_prefix("?? ") {
+            let base = git(root, &["rev-parse", "--show-prefix"], 65536)?;
+            let prefix = base.strip_suffix('\n').unwrap_or(&base);
+            if entry
+                .strip_suffix('\0')
+                .and_then(|p| p.strip_prefix(prefix))
+                == Some(path)
+            {
+                return untracked_patch(root, path);
+            }
+        }
+    }
+    check_patch(patch)
+}
+
+fn patch_path(prefix: char, path: &str) -> String {
+    if !path
+        .chars()
+        .any(|c| c.is_control() || matches!(c, '"' | '\\'))
+    {
+        return format!("{prefix}/{path}");
+    }
+    let mut quoted = format!("\"{prefix}/");
+    for c in path.chars() {
+        match c {
+            '"' => quoted.push_str("\\\""),
+            '\\' => quoted.push_str("\\\\"),
+            '\n' => quoted.push_str("\\n"),
+            '\r' => quoted.push_str("\\r"),
+            '\t' => quoted.push_str("\\t"),
+            c if c.is_control() => {
+                for byte in c.encode_utf8(&mut [0; 4]).bytes() {
+                    quoted.push_str(&format!("\\{byte:03o}"));
+                }
+            }
+            c => quoted.push(c),
+        }
+    }
+    quoted.push('"');
+    quoted
+}
+
+fn untracked_patch(root: &Path, path: &str) -> Result<String, String> {
+    let text = read_worktree_file(root, path)?;
+    if text.is_empty() {
+        return Ok(String::new());
+    }
+    let lines = text.strip_suffix('\n').unwrap_or(&text).split('\n');
+    let count = lines.clone().count();
+    if count > 20_000 || lines.clone().any(|line| line.len() > 16384) {
+        return Err("large".into());
+    }
+    let old = patch_path('a', path);
+    let new = patch_path('b', path);
+    let mut patch = format!(
+        "diff --git {old} {new}\nnew file mode 100644\n--- /dev/null\n+++ {new}\n@@ -0,0 +1,{count} @@\n"
+    );
+    for line in lines {
+        patch.push('+');
+        patch.push_str(line);
+        patch.push('\n');
+    }
+    if !text.ends_with('\n') {
+        patch.push_str("\\ No newline at end of file\n");
+    }
+    check_patch(patch)
 }
 
 /// Collect patches and line statistics for a bounded set of changed files.
@@ -247,7 +319,7 @@ pub fn batch_patches(root: &Path, scope: Option<(&str, &str)>) -> Result<Vec<Dif
     let collect_one = |change: &Change| -> DiffFile {
         let path = change.path.clone();
         let patch_result = match &target {
-            None if change.status == '?' => Ok(String::new()),
+            None if change.status == '?' => untracked_patch(root, &path),
             None if change.status == 'U' => Err("conflict".into()),
             Some(target) => comparison_patch(root, target, &path),
             None => patch(root, &path, change.staged),

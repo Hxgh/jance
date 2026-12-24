@@ -1,6 +1,8 @@
 import DOMPurify from "dompurify";
+import { Check, Copy } from "lucide-react";
 import type { DiagramType } from "pele/lazy";
-import { use, useCallback, useState } from "react";
+import { use, useCallback, useEffect, useRef, useState } from "react";
+import { Tooltip } from "~/components/ui/tooltip";
 
 // Adapted from T3 Code's MermaidDiagram: share the loader across panes.
 type Pele = typeof import("pele/lazy");
@@ -68,6 +70,8 @@ export default function MermaidViewer({
   errorLabel,
   zoom = true,
   zoomLabels,
+  copySvgLabel,
+  copiedLabel,
   embedded = false,
 }: {
   text: string;
@@ -75,9 +79,18 @@ export default function MermaidViewer({
   errorLabel: string;
   zoom?: boolean;
   zoomLabels?: MermaidZoomLabels;
+  copySvgLabel?: string;
+  copiedLabel?: string;
   embedded?: boolean;
 }) {
   const [failed, fail] = useState(false);
+  const containerRef = useRef<HTMLDivElement | null>(null);
+  const [copied, setCopied] = useState(false);
+  useEffect(() => {
+    if (!copied) return;
+    const timer = setTimeout(() => setCopied(false), 1250);
+    return () => clearTimeout(timer);
+  }, [copied]);
   const source = text.trim();
   const core = allowed ? use(loadCore()) : null;
   const type = core?.status === "loaded" ? detectDiagramType(core.pele, source) : null;
@@ -102,16 +115,36 @@ export default function MermaidViewer({
         sanitize: sanitizeDiagramSvg,
         onError: () => fail(true),
       });
-      return () => diagram.destroy();
+      containerRef.current = container;
+      return () => {
+        containerRef.current = null;
+        diagram.destroy();
+      };
     } catch { fail(true); }
   }, [load, source, zoom, embedded, zoomIn, zoomOut, reset]);
   if (failed || load?.status !== "loaded") {
     return <div role="alert" className={embedded ? "markdown-mermaid-error" : "message"}>{errorLabel}</div>;
   }
-  if (embedded) {
-    return <div className="mermaid-view is-embedded"><div className="flex w-full justify-center" ref={mount} /></div>;
-  }
-  return <div className="scroll-view mermaid-view">
-    <div className="flex min-h-full w-full items-start justify-center" ref={mount} />
+  const copySvg = async () => {
+    const svg = containerRef.current?.querySelector("svg");
+    if (!svg) return;
+    try {
+      await navigator.clipboard.writeText(svg.outerHTML);
+      setCopied(true);
+    } catch {
+      setCopied(false);
+    }
+  };
+  const label = copied && copiedLabel ? copiedLabel : copySvgLabel;
+  return <div className={embedded ? "mermaid-view is-embedded" : "mermaid-view mermaid-stage"}>
+    {embedded ? <div className="flex w-full justify-center" ref={mount} /> :
+      <div className="scroll-view">
+        <div className="flex min-h-full w-full items-start justify-center" ref={mount} />
+      </div>}
+    {label && <Tooltip label={label}>
+      <button className="mermaid-copy-btn" type="button" aria-label={label} onClick={copySvg}>
+        {copied ? <Check /> : <Copy />}
+      </button>
+    </Tooltip>}
   </div>;
 }

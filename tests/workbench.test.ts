@@ -9,6 +9,48 @@ import { affects, all, directories, Updates } from "../apps/web/src/jance/core/u
 import { remember, restore } from "../apps/web/src/jance/core/session.ts";
 import { addExternalTab, reduceWorkspace, routeExternalOpen, windowDocuments, withWindowDocuments, type WindowModel } from "../apps/web/src/jance/core/workspace.ts";
 
+test("renames migrate both panes and closed history without changing tab identity or external paths", () => {
+  let state = reduce(initial, { type:"open", path:"src/a", line:7 });
+  state = reduce(state, { type:"pin", id:1 });
+  state = reduce(state, { type:"split", id:1 });
+  state = reduce(state, { type:"renamePath", oldPath:"src/a", newPath:"src/b", isDir:false });
+  assert.deepEqual(state.tabs.map(tab => tab.page.path), ["src/b","src/b"]);
+  state = reduce(state, { type:"open", path:"src/nested/c", staged:true, scope:{ kind:"branch", reference:"main" } });
+  state = reduce(state, { type:"close", id:3 });
+  state = reduce(state, { type:"open", path:"/src/b" });
+  state = reduce(state, { type:"open", path:"src2/d" });
+  state = reduce(state, { type:"open", path:"src/e", preview:true });
+  const next = reduce(state, { type:"renamePath", oldPath:"src", newPath:"lib", isDir:true });
+  assert.deepEqual(next.tabs.map(t => t.page.path), ["lib/b","lib/b","/src/b","src2/d","lib/e"]);
+  assert.equal(next.closed[0].page.path, "lib/nested/c");
+  assert.deepEqual(reduce(next, { type:"renamePath", oldPath:"lib", newPath:"src", isDir:true }), state);
+  assert.equal(activeTab(reduce(next, { type:"restore" })).page.path, "lib/nested/c");
+});
+
+test("removing a path follows pane MRU and purges worktree history but keeps comparisons and external tabs", () => {
+  let state = reduce(initial, { type:"open", path:"keep" });
+  state = reduce(state, { type:"open", path:"src/a" });
+  state = reduce(state, { type:"open", path:"src/a", staged:false });
+  state = reduce(state, { type:"close", id:3 });
+  state = reduce(state, { type:"open", path:"src/b", staged:true, destination:{ group:1 } });
+  state = reduce(state, { type:"focus", id:2 });
+  state = reduce(state, { type:"removePath", path:"src/a", isDir:false });
+  assert.equal(activeTab(state).id, 1);
+  assert.deepEqual(state.closed, []);
+  assert.deepEqual(state.recent, [1,4]);
+  state = reduce(state, { type:"open", path:"src/b", staged:false, scope:{ kind:"commit", reference:"HEAD" } });
+  state = reduce(state, { type:"open", path:"/src/b" });
+  state = reduce(state, { type:"open", path:"src2/b" });
+  state = reduce(state, { type:"open", path:"src/sub/c" });
+  state = reduce(state, { type:"close", id:8 });
+  state = reduce(state, { type:"open", path:"src/note" });
+  state = reduce(state, { type:"removePath", path:"src", isDir:true });
+  assert.deepEqual(state.tabs.map(t => t.page.path), ["keep","src/b","/src/b","src2/b"]);
+  assert.deepEqual(state.closed, []);
+  assert.equal(activeTab(state).page.path, "src2/b");
+  assert.equal(inGroup(state, 1).length, 0);
+});
+
 test("review is a non-closable first tab only in Git panes, including split and merge", () => {
   let state = reduce(initial, { type:"open", path:"main.rs" });
   state = reduce(state, { type:"pin", id:1 });

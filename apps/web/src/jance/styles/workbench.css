@@ -51,7 +51,7 @@
 .dropdown-glass, .context-menu { border: 1px solid var(--border); background: var(--popover); color: var(--popover-foreground); }
 .reader { background: var(--code-background); }
 .mermaid-view {
-  padding: 42px 24px 24px;
+  position: relative;
   --pele-bg: var(--background);
   --pele-fg: var(--foreground);
   --pele-muted: var(--muted-foreground);
@@ -63,6 +63,7 @@
   --pele-critical: var(--destructive);
 }
 .mermaid-view * { animation: none !important; }
+.mermaid-stage > .scroll-view { padding: 42px 24px 24px; }
 .mermaid-view.is-embedded {
   margin: 1.1em 0;
   padding: 16px;
@@ -80,22 +81,24 @@
 }
 .reader-host { position: relative; display: flex; flex: 1; min-height: 0; min-width: 0; overflow: hidden; }
 pre.plain.wrap { white-space: pre-wrap; overflow-wrap: anywhere; min-width: 0; }
-.json-stage, .image-stage { position: relative; display: flex; flex: 1; min-width: 0; min-height: 0; overflow: hidden; }
+.json-stage, .image-stage, .mermaid-stage { position: relative; display: flex; flex: 1; min-width: 0; min-height: 0; overflow: hidden; }
 .json-view { padding: 12px 24px; font: 13px/1.6 var(--font-mono); }
-.viewer-float-tools, .image-hud {
+.viewer-float-tools, .image-hud, .mermaid-copy-btn {
   position: absolute; z-index: 10; display: inline-flex; align-items: center; gap: 2px;
   padding: 2px; border: 1px solid var(--border); border-radius: var(--control-radius);
   background: var(--popover); color: var(--muted-foreground); font-size: 11px;
   user-select: none; -webkit-user-select: none;
 }
 .viewer-float-tools { top: 10px; right: 14px; }
+.mermaid-copy-btn { right: 10px; bottom: 10px; width: 28px; height: 28px; justify-content: center; cursor: pointer; }
+.mermaid-copy-btn:hover { color: var(--foreground); }
 .image-hud { right: 14px; bottom: 12px; gap: 4px; padding: 2px 4px; }
 .image-dims { padding: 0 4px; font-family: var(--font-mono); font-variant-numeric: tabular-nums; }
 :is(.viewer-float-tools, .image-hud) > button {
   display: inline-flex; align-items: center; justify-content: center; min-width: 24px; height: 24px;
   padding: 0 5px; border: 0; border-radius: 4px; background: transparent; color: inherit; cursor: pointer;
 }
-:is(.viewer-float-tools, .image-hud) > button > svg { width: 13px; height: 13px; }
+:is(.viewer-float-tools, .image-hud) > button > svg, .mermaid-copy-btn > svg { width: 13px; height: 13px; }
 :is(.viewer-float-tools, .image-hud) > button:hover,
 :is(.viewer-float-tools, .image-hud) > button[aria-pressed="true"] {
   background: var(--hover-strong); color: var(--foreground);
@@ -288,6 +291,7 @@ pre.plain { margin: 0; min-width: max-content; padding: 16px 20px 40px; font: 13
 /* Context Menu */
 .context-menu { position: fixed; z-index: 1000; display: flex; flex-direction: column; min-width: 160px; max-width: 260px; padding: 4px; gap: 1px; border-radius: 8px; border: 1px solid var(--border); background: var(--popover); color: var(--popover-foreground); user-select: none; -webkit-user-select: none; }
 .context-menu > button { display: flex; align-items: center; gap: 6px; width: 100%; height: 26px; padding: 0 8px; border-radius: 5px; font-size: 12px; line-height: 1.4; text-align: left; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; transition: background-color var(--kit-dur) var(--kit-ease), color var(--kit-dur) var(--kit-ease); }
+.context-menu > button > kbd { margin-left: auto; color: var(--muted-foreground); font: 11px var(--font-mono); }
 .context-menu > button > svg { width: 14px; height: 14px; flex: none; color: var(--muted-foreground); }
 .context-menu > button:hover, .context-menu > button:focus-visible { background: var(--accent); color: var(--foreground); outline: none; }
 .context-menu > button:hover > svg, .context-menu > button:focus-visible > svg { color: var(--foreground); }
@@ -391,6 +395,9 @@ body.dragging-tab [data-slot="tooltip-popup"] { display: none; }
 }
 .jance-confirm-list > li > .dirty-dot { flex: none; }
 .jance-confirm-path { flex: 1; min-width: 0; font-family: var(--font-mono); overflow-wrap: anywhere; }
+.jance-confirm .entry-create { display: flex; flex-direction: column; gap: 10px; }
+.entry-create .jance-confirm-path { color: var(--muted-foreground); max-height: 4.5em; overflow-y: auto; }
+.entry-create input { height: 32px; padding: 0 8px; border: 1px solid var(--border); border-radius: var(--control-radius); background: var(--background); }
 .jance-confirm-err { font-size: 11px; color: var(--status-d); }
 .jance-confirm-footer { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding-top: 2px; }
 .jance-confirm-actions { display: flex; align-items: center; gap: 6px; margin-left: auto; }

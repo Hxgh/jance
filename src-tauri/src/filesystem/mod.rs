@@ -1,7 +1,9 @@
 pub mod document;
 pub mod image;
 pub mod media;
+pub mod operations;
 pub mod preview;
+pub mod trash;
 pub mod write;
 
 use crate::workspace::resolve;
@@ -20,7 +22,7 @@ pub fn list(root: &Path, directory: &str) -> Result<Vec<String>, String> {
         let Ok(name) = item.file_name().into_string() else {
             continue;
         };
-        if name == ".git" {
+        if name.eq_ignore_ascii_case(".git") {
             continue;
         }
         let kind = item.file_type().map_err(|_| "read")?;

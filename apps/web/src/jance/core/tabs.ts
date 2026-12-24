@@ -12,6 +12,8 @@ export type Destination = { group: Group; edge?: "left" | "right"; before?: numb
 export type Action =
   | { type: "review" | "exitReview"; group: Group }
   | { type: "removeReviews" }
+  | { type: "renamePath"; oldPath: string; newPath: string; isDir: boolean }
+  | { type: "removePath"; path: string; isDir: boolean }
   | { type: "open"; path: string; staged?: boolean; preview?: boolean; scope?: Comparison; line?: number; destination?: Destination }
   | { type: "pin" | "others" | "closeAll" | "closeRight" | "keep" | "focus" | "close"; id: number }
   | { type: "move"; id: number; destination: Destination }
@@ -20,6 +22,12 @@ export type Action =
   | { type: "resize"; ratio: number };
 
 export const isExternal = (path: string) => path.startsWith("/") || /^[a-z]:[\\/]|^\\\\/i.test(path);
+export function matchesPath(candidate: string, target: string, isDir: boolean) {
+  return !isExternal(candidate) && (candidate === target || (isDir && candidate.startsWith(target + "/")));
+}
+export function rewritePath(candidate: string, oldPath: string, newPath: string, isDir: boolean) {
+  return matchesPath(candidate, oldPath, isDir) ? newPath + candidate.slice(oldPath.length) : candidate;
+}
 export const looksLikePath = (raw: string) => {
   const value = raw.trim().replace(/^(['"])(.*)\1$/, "$2");
   return isExternal(value) || /^~(?:[\\/]|$)|^file:\/\//i.test(value);
@@ -101,6 +109,21 @@ export function reduce(state: Session, action: Action): Session {
     case "exitReview":
       return normalize({ ...state, tabs: tabs.filter(t => !(t.kind === "review" && t.group === action.group)) });
     case "removeReviews": return normalize({ ...state, tabs:tabs.filter(t => t.kind !== "review") });
+    case "renamePath": {
+      const rename = (tab: Tab): Tab => {
+        const path = rewritePath(tab.page.path, action.oldPath, action.newPath, action.isDir);
+        return tab.kind === "review" || path === tab.page.path ? tab : { ...tab, page:{ ...tab.page, path } };
+      };
+      return { ...state, tabs:tabs.map(rename), closed:closed.map(rename) };
+    }
+    case "removePath": {
+      const keep = (tab: Tab) => tab.kind === "review" || (tab.kind === "diff" && !!tab.scope) ||
+        !matchesPath(tab.page.path, action.path, action.isDir);
+      const remaining = tabs.filter(keep);
+      const next = normalize({ ...state, tabs:remaining, closed:closed.filter(keep) });
+      const same = current && !keep(current) && activeTab({ ...state, tabs:remaining }, current.group);
+      return same ? focus(next, same.id) : next;
+    }
     case "resize": return { ...state, ratio: Math.min(80, Math.max(20, action.ratio)) };
     case "swap": return dual ? { ...state, tabs: tabs.map(t => ({ ...t, group: other(t.group) })) } : state;
     case "merge": return merge(state);

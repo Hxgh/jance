@@ -7,7 +7,7 @@ export type { ExternalFileOpenMode } from "./workspace";
 export type Project = { id: number; name: string; root: string; file: boolean; vscode: boolean; updates: Updates; openExtensions: string[] };
 export type FileVersion = {
   revision: string; size: number;
-  encoding: "utf-8" | "utf-8-bom" | "utf-16le" | "utf-16be";
+  encoding: "utf-8" | "utf-8-bom" | "utf-16le" | "utf-16be" | "gb18030" | "euc-kr";
   eol: "lf" | "crlf" | "mixed" | "none";
 };
 export type Preview = FileVersion & {
@@ -89,6 +89,16 @@ export const readDocument = (id: number, path: string, revision: string, offset:
 
 export const readImage = (id: number, path: string) => invoke<ArrayBuffer>("read_image", { id, path });
 export const listDirectory = (id: number, directory: string) => invoke<string[]>("list_directory", { id, directory });
+export type RenamedEntry = { oldPath: string; newPath: string; isDir: boolean };
+export type TrashedEntry = { path: string; isDir: boolean };
+export const createFile = (id: number, directory: string, name: string) =>
+  invoke<string>("create_file", { id, directory, name });
+export const createDirectory = (id: number, directory: string, name: string) =>
+  invoke<string>("create_directory", { id, directory, name });
+export const renameEntry = (id: number, path: string, newName: string) =>
+  invoke<RenamedEntry>("rename_entry", { id, path, newName });
+export const trashEntry = (id: number, path: string) =>
+  invoke<TrashedEntry | null>("trash_entry", { id, path, zh:document.documentElement.lang === "zh-CN" });
 export const readFile = (id: number, path: string, offset = 0) => invoke<Preview>("read_file", { id, path, offset });
 export const writeFile = (id: number, path: string, text: string, expectedRevision: string,
   encoding: FileVersion["encoding"], eol: FileVersion["eol"]) =>
@@ -118,8 +128,13 @@ export type DiffScope = "all" | "staged" | "unstaged" | Comparison;
 export const gitBatchPatches = (id: number, scope: DiffScope = "all") =>
   invoke<DiffFile[]>("git_batch_patches", { id, scope: typeof scope !== "string" ? scope :
     scope === "all" ? undefined : { kind:scope, reference:"" } });
-export type Results = { hits: { path: string; line: number | null; text: string }[]; truncated: boolean };
-export const search = (id: number, query: string, content: boolean) => invoke<Results>("search_project", { id, query, content });
+export type SearchOptions = { caseSensitive?: boolean; wholeWord?: boolean; regex?: boolean };
+export type Results = {
+  hits: { path: string; line: number | null; text: string; matches?: [number, number][] }[];
+  truncated: boolean;
+};
+export const search = (id: number, query: string, content: boolean, options?: SearchOptions) =>
+  invoke<Results>("search_project", { id, query, content, options });
 export const stopSearch = () => invoke("stop_search");
 export function canOpen(project: Project, path: string) {
   const extension = /[^/]+\.([^./]+)$/.exec(path)?.[1];

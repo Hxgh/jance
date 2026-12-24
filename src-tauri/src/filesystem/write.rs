@@ -4,7 +4,6 @@ use std::{
     fs::{self, File, OpenOptions},
     io::{Read, Write},
     path::Path,
-    sync::Mutex,
 };
 
 const WRITE_LIMIT: usize = 2 * 1024 * 1024;
@@ -81,8 +80,7 @@ pub fn save(
 
         // Serialize the final check + replace across windows. Never unlink the
         // destination on failure (including a Windows sharing violation).
-        static COMMIT: Mutex<()> = Mutex::new(());
-        let _guard = COMMIT.lock().map_err(|_| "read")?;
+        let _guard = super::operations::OPS_LOCK.lock().map_err(|_| "read")?;
         if resolve(root, key)? != canonical
             || canonical.canonicalize().map_err(|_| "read")? != canonical
         {

@@ -306,6 +306,93 @@ async fn list_directory(
 }
 
 #[tauri::command]
+async fn create_file(
+    window: WebviewWindow,
+    id: u64,
+    directory: String,
+    name: String,
+) -> Result<String, String> {
+    let root = windows::workspace(&window, id)?.directory(id)?;
+    tauri::async_runtime::spawn_blocking(move || {
+        filesystem::operations::create_file(&root, &directory, &name)
+    })
+    .await
+    .map_err(|_| "read")?
+}
+
+#[tauri::command]
+async fn create_directory(
+    window: WebviewWindow,
+    id: u64,
+    directory: String,
+    name: String,
+) -> Result<String, String> {
+    let root = windows::workspace(&window, id)?.directory(id)?;
+    tauri::async_runtime::spawn_blocking(move || {
+        filesystem::operations::create_directory(&root, &directory, &name)
+    })
+    .await
+    .map_err(|_| "read")?
+}
+
+#[tauri::command]
+async fn rename_entry(
+    window: WebviewWindow,
+    id: u64,
+    path: String,
+    new_name: String,
+) -> Result<filesystem::operations::RenamedEntry, String> {
+    let root = windows::workspace(&window, id)?.directory(id)?;
+    tauri::async_runtime::spawn_blocking(move || {
+        filesystem::operations::rename_entry(&root, &path, &new_name)
+    })
+    .await
+    .map_err(|_| "read")?
+}
+
+#[tauri::command]
+async fn trash_entry(
+    window: WebviewWindow,
+    id: u64,
+    path: String,
+    zh: bool,
+) -> Result<Option<filesystem::operations::TrashedEntry>, String> {
+    let root = windows::workspace(&window, id)?.directory(id)?;
+    tauri::async_runtime::spawn_blocking(move || {
+        let (path, is_dir) = filesystem::operations::inspect_trash(&root, &path)?;
+        let workspace = desktop::clean_path(&root);
+        let workspace = workspace.display();
+        let trash = cfg!(any(target_os = "macos", windows));
+        let (bin_zh, bin_en) = if cfg!(windows) { ("回收站", "Recycle Bin") } else { ("废纸篓", "Trash") };
+        let (title, body) = if zh {
+            let kind = if is_dir { "文件夹" } else { "文件" };
+            if trash {
+                (format!("移至{bin_zh}"), format!("将{kind}“{path}”移至{bin_zh}？\n\n工作区：{workspace}"))
+            } else {
+                ("永久删除".into(), format!("永久删除{kind}“{path}”？此操作无法撤销。\n\n工作区：{workspace}"))
+            }
+        } else {
+            let kind = if is_dir { "folder" } else { "file" };
+            if trash {
+                (format!("Move to {bin_en}"), format!("Move the {kind} “{path}” to the {bin_en}?\n\nWorkspace: {workspace}"))
+            } else {
+                ("Permanently delete".into(), format!("Permanently delete the {kind} “{path}”? This cannot be undone.\n\nWorkspace: {workspace}"))
+            }
+        };
+        if !confirm(&window, zh, &title, body) {
+            return Ok(None);
+        }
+        let root = windows::workspace(&window, id)?.directory(id)?;
+        if filesystem::operations::inspect_trash(&root, &path)?.1 != is_dir {
+            return Err("trashFailed".into());
+        }
+        filesystem::operations::trash_entry(&root, &path).map(Some)
+    })
+    .await
+    .map_err(|_| "read")?
+}
+
+#[tauri::command]
 async fn read_file(
     window: WebviewWindow,
     id: u64,
@@ -674,12 +761,14 @@ async fn search_project(
     id: u64,
     query: String,
     content: bool,
+    options: Option<search::SearchOptions>,
 ) -> Result<search::Results, String> {
     let root = windows::workspace(&window, id)?.root(id)?;
     let state = windows::state(&window);
     let ticket = state.search.fetch_add(1, Ordering::Relaxed) + 1;
+    let options = options.unwrap_or_default();
     tauri::async_runtime::spawn_blocking(move || {
-        search::search(&root, &query, content, || {
+        search::search_with_options(&root, &query, content, options, || {
             state.search.load(Ordering::Relaxed) != ticket
         })
     })
@@ -930,6 +1019,10 @@ pub fn run() {
             switch_branch,
             desktop::file_action,
             list_directory,
+            create_file,
+            create_directory,
+            rename_entry,
+            trash_entry,
             read_file,
             write_file,
             read_image,

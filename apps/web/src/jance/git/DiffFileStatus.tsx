@@ -9,13 +9,13 @@ export function DiffFileStatus({ file, collapsed, toggle, showScope, onDiff, onO
 }) {
   const t = useMessages();
   const label = t(file.staged ? "unstage" : "stage");
-  const message = file.status === "?" ? t("untracked") : file.status === "U" ? t("conflict")
-    : file.error ? errorMessage(t, file.error) : !file.patch ? t("metadata") : "";
+  const message = file.status === "U" ? t("conflict") : file.error ? errorMessage(t, file.error)
+    : file.patch ? "" : t(file.status === "?" ? "untracked" : "metadata");
   return <div className="multi-file-diff-status" data-status={file.error ?? file.status}>
     {toggle && <button type="button" aria-label={file.path} aria-expanded={!collapsed} onClick={toggle}>
       {collapsed ? <ChevronRight /> : <ChevronDown />}
     </button>}
-    <span className="status" data-status={file.status}>{file.status}</span>
+    <span className="status" data-status={file.status} title={file.status === "?" ? t("untracked") : undefined}>{file.status}</span>
     <button type="button" className="filename" title={file.path} onClick={toggle ? onDiff : onOpen} disabled={!toggle && !onOpen}>{file.path}</button>
     {showScope && <span>{t(file.staged ? "staged" : "unstaged")}</span>}
     {message ? <span className="status-badge" title={message}>{message}</span> :

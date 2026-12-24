@@ -254,11 +254,16 @@ function SourcePanel({ project, page, current, staged, scope, kind, navigate }: 
     setOffset(position.pages.at(-1)!);
   }
 
+  const zoomLabels = useMemo(() => ({ zoomIn: t("larger"), zoomOut: t("smaller"), reset: t("reset") }), [t]);
   const message = (text: string) => <div className="message">{text}</div>;
   const preview = (!error || draft?.dirty) && data && "text" in data ? data : undefined;
+  const encoding = disk && "encoding" in disk ? disk.encoding : draft?.encoding;
+  const eol = disk && "eol" in disk ? disk.eol : draft?.eol;
+  const legacyEncoding = encoding === "gb18030" || encoding === "euc-kr" ? encoding.toUpperCase() : undefined;
   const toolbar = <FileToolbar project={project} path={path} navigate={navigate}
     text={preview?.text} pageOnly={!!offset || !!preview?.nextOffset} command={command}
     editing={editable ? editing : undefined} dirty={draft?.dirty} saving={draft?.saving}
+    encoding={encoding} eol={eol}
     source={preview && canToggle && !preview.plain && preview.text ? editing || source : undefined}
     wrap={preview && (editing || source || !canToggle || preview.plain) ? wrap : undefined} />;
   if (error && !draft?.dirty) return <>{toolbar}{staged === undefined
@@ -266,7 +271,6 @@ function SourcePanel({ project, page, current, staged, scope, kind, navigate }: 
     : message(errorMessage(t, error))}</>;
   if (data === undefined) return <>{toolbar}{message(t("loading"))}</>;
 
-  const zoomLabels = useMemo(() => ({ zoomIn: t("larger"), zoomOut: t("smaller"), reset: t("reset") }), [t]);
   function render(value: Data) {
     if ("patch" in value) return <SingleDiffPanel projectId={id} path={path} viewerRef={diff} scope={scope} {...value} staged={!!staged} />;
     if (value instanceof ArrayBuffer) return <PreviewImageContent fallback={fallback} name={path} data={value} />;
@@ -287,7 +291,8 @@ function SourcePanel({ project, page, current, staged, scope, kind, navigate }: 
     if (!source && svg) return <PreviewImageContent fallback={fallback} name={path} data={value.text} />;
     if (!source && json) return <JsonPreview text={value.text} />;
     if (!source && table) return <DelimitedTablePreview text={value.text} delimiter={kind === "csv" ? "," : "\t"} findRef={tableFind} findCell={findCell} />;
-    if (!source && kind === "mermaid") return <MermaidViewer key={value.text} text={value.text} allowed={safeDiagram(value.text)} zoom zoomLabels={zoomLabels} errorLabel={t("diagramError")} />;
+    if (!source && kind === "mermaid") return <MermaidViewer key={value.text} text={value.text} allowed={safeDiagram(value.text)}
+      zoom zoomLabels={zoomLabels} errorLabel={t("diagramError")} copySvgLabel={t("copySvg")} copiedLabel={t("completed")} />;
     if (!source && kind === "markdown") return <div className="scroll-view"><MarkdownPreview text={value.text} project={project} path={path} navigate={navigate} /></div>;
     return <PierrePool><ReadOnlySourcePreview viewerRef={viewer} wordWrap={wrap} name={path} text={value.text} /></PierrePool>;
   }
@@ -326,6 +331,7 @@ function SourcePanel({ project, page, current, staged, scope, kind, navigate }: 
         <Surface page={page} zoom={zoom} viewer={viewer} diff={diff} pendingFind={pendingFind}
           mode={editing ? "edit" : "text" in data ? data.plain ? "plain" : data.text ? source ? "source" : kind : "empty" : "viewer"}>
           {!!error && draft?.dirty && <div className="notice" role="status">{errorMessage(t, error)}</div>}
+          {legacyEncoding && <div className="notice" role="status">{legacyEncoding} · {t("readOnlyEncoding")}</div>}
           {editable && draft?.conflict && <div className="notice" role="status">
             {t("diskChanged")}
             <button disabled={draft.saving} onClick={() => revertDraft(key)}>{t("reload")}</button>

@@ -52,11 +52,24 @@ const IGNORED_DIRS: &[&str] = &[
     "venv",
 ];
 
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, serde::Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SearchOptions {
+    #[serde(default)]
+    pub case_sensitive: bool,
+    #[serde(default)]
+    pub whole_word: bool,
+    #[serde(default)]
+    pub regex: bool,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct Hit {
     pub path: String,
     pub line: Option<u64>,
     pub text: String,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub matches: Vec<[usize; 2]>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -65,10 +78,21 @@ pub struct Results {
     pub truncated: bool,
 }
 
+#[allow(dead_code)]
 pub fn search(
     root: &Path,
     query: &str,
     content: bool,
+    cancelled: impl Fn() -> bool + Sync,
+) -> Result<Results, String> {
+    search_with_options(root, query, content, SearchOptions::default(), cancelled)
+}
+
+pub fn search_with_options(
+    root: &Path,
+    query: &str,
+    content: bool,
+    options: SearchOptions,
     cancelled: impl Fn() -> bool + Sync,
 ) -> Result<Results, String> {
     if cancelled() {
@@ -95,7 +119,7 @@ pub fn search(
                 truncated: false,
             });
         }
-        return search_contents(root, query, single_file, &cancelled);
+        return search_contents(root, query, options, single_file, &cancelled);
     }
 
     let trimmed = query.trim();
@@ -199,6 +223,7 @@ fn file_hit(path: String) -> Hit {
         path,
         line: None,
         text: String::new(),
+        matches: Vec::new(),
     }
 }
 
@@ -366,16 +391,34 @@ where
 fn search_contents(
     root: &Path,
     query: &str,
+    options: SearchOptions,
     single_file: bool,
     cancelled: Cancel<'_>,
 ) -> Result<Results, String> {
-    let escaped = regex::escape(query);
+    let pattern = if options.regex {
+        query.to_owned()
+    } else {
+        regex::escape(query)
+    };
     let matcher = RegexMatcherBuilder::new()
-        .case_insensitive(true)
-        .build(&escaped)
-        .map_err(|_| "query".to_string())?;
-    let preview_re = regex::RegexBuilder::new(&escaped)
-        .case_insensitive(true)
+        .case_insensitive(!options.case_sensitive)
+        .word(options.whole_word)
+        .build(&pattern)
+        .map_err(|_| {
+            if options.regex {
+                "invalidRegex".to_string()
+            } else {
+                "query".to_string()
+            }
+        })?;
+    let preview_pattern = if options.whole_word {
+        format!(r"\b(?:{pattern})\b")
+    } else {
+        pattern
+    };
+    let preview_re = regex::RegexBuilder::new(&preview_pattern)
+        .case_insensitive(!options.case_sensitive)
+        .size_limit(2 * 1024 * 1024)
         .build()
         .ok();
     let interrupted = AtomicBool::new(false);
@@ -399,16 +442,40 @@ fn search_contents(
                         interrupted.store(true, Relaxed);
                         return Ok(false);
                     }
+                    let text = format_preview(line, preview_re);
+                    let matches = find_utf16_matches(&text, preview_re);
                     hits.push(Hit {
                         path: rel_path.clone(),
                         line: Some(line_num),
-                        text: format_preview(line, preview_re),
+                        text,
+                        matches,
                     });
                     Ok(hits.len() <= MAX_HITS)
                 }),
             );
         }
     })
+}
+
+fn find_utf16_matches(text: &str, preview_re: Option<&regex::Regex>) -> Vec<[usize; 2]> {
+    let Some(re) = preview_re else {
+        return Vec::new();
+    };
+    let mut out = Vec::new();
+    let mut last_byte = 0;
+    let mut last_utf16 = 0;
+    for m in re.find_iter(text).take(8) {
+        if m.start() == m.end() {
+            continue;
+        }
+        last_utf16 += text[last_byte..m.start()].encode_utf16().count();
+        let start = last_utf16;
+        last_utf16 += text[m.start()..m.end()].encode_utf16().count();
+        let end = last_utf16;
+        last_byte = m.end();
+        out.push([start, end]);
+    }
+    out
 }
 
 fn read_utf8_file(path: &Path, buf: &mut Vec<u8>) -> bool {
@@ -627,13 +694,85 @@ mod tests {
                     path: "src/lib.rs".into(),
                     line: Some(1),
                     text: "Hello[0].World".into(),
+                    matches: vec![[0, 14]],
                 },
                 Hit {
                     path: "src/lib.rs".into(),
                     line: Some(3),
                     text: "hello[0].world and HELLO[0].WORLD".into(),
+                    matches: vec![[0, 14], [19, 33]],
                 },
             ]
+        );
+    }
+
+    #[test]
+    fn content_search_supports_case_whole_word_regex_and_utf16_matches() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path();
+        fs::write(root.join("sample.rs"), "🦀 foo Foo foobar\nfoo_123 bar\n").unwrap();
+
+        let case_only = search_with_options(
+            root,
+            "Foo",
+            true,
+            SearchOptions {
+                case_sensitive: true,
+                whole_word: false,
+                regex: false,
+            },
+            || false,
+        )
+        .unwrap();
+        assert_eq!(case_only.hits.len(), 1);
+        // "🦀 " is 3 UTF-16 code units, "foo " is 4 -> "Foo" sits at [7, 10].
+        assert_eq!(case_only.hits[0].matches, vec![[7, 10]]);
+
+        let word_only = search_with_options(
+            root,
+            "foo",
+            true,
+            SearchOptions {
+                case_sensitive: false,
+                whole_word: true,
+                regex: false,
+            },
+            || false,
+        )
+        .unwrap();
+        assert_eq!(word_only.hits.len(), 1);
+        assert_eq!(word_only.hits[0].matches, vec![[3, 6], [7, 10]]);
+
+        let regex_hits = search_with_options(
+            root,
+            r"foo_\d+",
+            true,
+            SearchOptions {
+                case_sensitive: true,
+                whole_word: false,
+                regex: true,
+            },
+            || false,
+        )
+        .unwrap();
+        assert_eq!(regex_hits.hits.len(), 1);
+        assert_eq!(regex_hits.hits[0].line, Some(2));
+        assert_eq!(regex_hits.hits[0].matches, vec![[0, 7]]);
+
+        assert_eq!(
+            search_with_options(
+                root,
+                "[unclosed",
+                true,
+                SearchOptions {
+                    case_sensitive: false,
+                    whole_word: false,
+                    regex: true,
+                },
+                || false,
+            )
+            .unwrap_err(),
+            "invalidRegex"
         );
     }
 
@@ -768,6 +907,7 @@ mod tests {
                 path: "notes.md".into(),
                 line: None,
                 text: String::new(),
+                matches: Vec::new(),
             }]
         );
 
@@ -782,6 +922,7 @@ mod tests {
                 path: "notes.md".into(),
                 line: Some(2),
                 text: "second needle".into(),
+                matches: vec![[7, 13]],
             }]
         );
 

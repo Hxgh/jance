@@ -131,7 +131,8 @@ export default function MarkdownPreview({ text, project, path, navigate }: {
           const raw = extractText(children.props.children).replace(/\n$/, "");
           if ((lang === "mermaid" || lang === "mmd") && safeDiagram(raw)) {
             return <Suspense fallback={<pre><code>{raw}</code></pre>}>
-              <MermaidViewer key={raw} text={raw} allowed embedded zoom zoomLabels={zoomLabels} errorLabel={t("diagramError")} />
+              <MermaidViewer key={raw} text={raw} allowed embedded zoom zoomLabels={zoomLabels}
+                errorLabel={t("diagramError")} copySvgLabel={t("copySvg")} copiedLabel={t("completed")} />
             </Suspense>;
           }
           if (lang) return <HighlightedCodeBlock code={raw} lang={lang} />;

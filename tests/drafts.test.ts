@@ -5,6 +5,7 @@ import { absolutePath, type Preview, type Project } from "../apps/web/src/jance/
 import {
   applyDiskUpdate, beginComposition, discardDraft, getDirtyKeys, getDraft, hasOtherOpenTab, planProjectClose,
   openDraft, revertDraft, saveAllDrafts, saveDraft, updateDraft,
+  dirtyKeysUnderPath, discardDraftsUnderPath, renameDraftPaths,
 } from "../apps/web/src/jance/core/drafts.ts";
 import { Updates } from "../apps/web/src/jance/core/updates.ts";
 import { initial, reduce } from "../apps/web/src/jance/core/tabs.ts";
@@ -28,6 +29,67 @@ function fixture(t: TestContext) {
   openDraft(project, path, disk("base", "1"));
   return { project, path, key, draft: () => getDraft(key)! };
 }
+
+test("rename keeps dirty text and saves only to the new path", async t => {
+  const { project, key } = fixture(t);
+  const next = absolutePath(project, "b.md");
+  t.after(() => discardDraft(next));
+  updateDraft(key, "mine");
+  renameDraftPaths(project, "a.md", "b.md", false);
+  assert.equal(getDraft(key), undefined);
+  assert.equal(getDraft(next)?.name, "b.md");
+  assert.equal(getDraft(next)?.text, "mine");
+  assert.deepEqual(getDirtyKeys(), [next]);
+  assert.deepEqual(dirtyKeysUnderPath(project, "b.md", false), [next]);
+  mockIPC((command, args) => {
+    assert.deepEqual([command, args?.path, args?.text], ["write_file", "b.md", "mine"]);
+    return disk("mine", "2");
+  });
+  assert.ok(await saveDraft(next));
+  assert.deepEqual(getDirtyKeys(), []);
+});
+
+test("folder migration follows pending saves and IME, isolating sibling prefixes and other projects", async t => {
+  const { project } = fixture(t);
+  const other = { ...project, id:2, root:"/tmp/other" };
+  const add = (path: string, owner = project) => {
+    const key = absolutePath(owner, path);
+    openDraft(owner, path, disk("base", "1"));
+    t.after(() => discardDraft(key));
+    return key;
+  };
+  const first = add("src/a"), nested = add("src/sub/b"), clean = add("src/c");
+  const sibling = add("src2/d"), outside = add("src/a", other);
+  const next = absolutePath(project, "lib/a");
+  const finish = beginComposition(clean);
+  applyDiskUpdate(clean, disk("updated", "2"));
+  for (const key of [first, nested, sibling, outside]) updateDraft(key, "edited");
+  assert.deepEqual(dirtyKeysUnderPath(project, "src", true), [first, nested]);
+  assert.deepEqual(dirtyKeysUnderPath(project, "src", false), []);
+  const calls: unknown[] = [];
+  mockIPC((_, args) => {
+    calls.push(args?.path);
+    return disk(String(args?.text), String(calls.length + 1));
+  });
+  const saving = saveDraft(first);
+  renameDraftPaths(project, "src", "lib", true);
+  t.after(() => discardDraftsUnderPath(project, "lib", true));
+  finish();
+  assert.equal(getDraft(absolutePath(project, "lib/c"))?.text, "updated");
+  assert.deepEqual(dirtyKeysUnderPath(project, "lib", true), [next, absolutePath(project, "lib/sub/b")]);
+  updateDraft(next, "next");
+  assert.equal(saveDraft(next), saving);
+  assert.ok(await saving);
+  assert.deepEqual(calls, ["src/a", "lib/a"]);
+  assert.equal(getDraft(next)?.saving, false);
+  discardDraftsUnderPath(project, "lib", true);
+  for (const path of ["lib/a","lib/sub/b","lib/c","src/a","src/sub/b","src/c"]) {
+    assert.equal(getDraft(absolutePath(project, path)), undefined);
+  }
+  assert.deepEqual(getDirtyKeys(), [sibling, outside]);
+  discardDraftsUnderPath(project, "src2/d", false);
+  assert.deepEqual(getDirtyKeys(), [outside]);
+});
 
 test("split panes share one draft, including empty text; only file tabs count", t => {
   const { project, path, key, draft } = fixture(t);

@@ -1,6 +1,6 @@
 import { useEffect, useSyncExternalStore } from "react";
 import { absolutePath, readFile, writeFile, type FileVersion, type Preview, type Project } from "./bridge.ts";
-import { basename, isExternal, type Tab } from "./tabs.ts";
+import { basename, isExternal, matchesPath, rewritePath, type Tab } from "./tabs.ts";
 
 type Disk = Pick<FileVersion, "revision" | "encoding" | "eol"> & { text: string };
 export type Draft = {
@@ -13,7 +13,7 @@ export type Draft = {
 // One store per WebView. Only open readers hold clean drafts; pending edits
 // outlive tab switches and workspace remounts but are never persisted.
 const drafts = new Map<string, Draft>();
-const composing = new Map<string, { disk?: Disk }>();
+const composing = new Map<string, { key: string; disk?: Disk }>();
 const listeners = new Set<() => void>();
 let pending = new Set<string>();
 function subscribe(listener: () => void) {
@@ -34,14 +34,19 @@ function publish(key: string, draft?: Draft) {
 }
 
 export const getDraft = (key: string) => drafts.get(key);
-const readers = new Map<string, number>();
+// Cleanup closures must follow migrated readers until React remounts the panes.
+const readers = new Map<string, { key: string; count: number }>();
 export function useDraft(key: string) {
   useEffect(() => {
     if (!key) return;
-    readers.set(key, (readers.get(key) ?? 0) + 1);
+    const reader = readers.get(key) ?? { key, count:0 };
+    reader.count++;
+    readers.set(key, reader);
     return () => {
-      const left = readers.get(key)! - 1;
-      if (left) readers.set(key, left);
+      const key = reader.key;
+      if (readers.get(key) !== reader) return;
+      const left = (readers.get(key)?.count ?? 1) - 1;
+      if (left > 0) reader.count = left;
       else {
         readers.delete(key);
         if (!pending.has(key)) discardDraft(key);
@@ -53,6 +58,45 @@ export function useDraft(key: string) {
 export const useDirtyKeys = (): ReadonlySet<string> => useSyncExternalStore(subscribe, () => pending);
 export const useSaving = (keys: string[]) => useSyncExternalStore(subscribe, () => keys.some(key => getDraft(key)?.saving));
 export const getDirtyKeys = () => [...pending];
+
+function underPath(project: Project, draft: Draft | undefined, path: string, isDir: boolean) {
+  return !project.file && draft?.projectId === project.id && matchesPath(draft.path, path, isDir);
+}
+
+export function dirtyKeysUnderPath(project: Project, path: string, isDir: boolean) {
+  return [...pending].filter(key => underPath(project, drafts.get(key), path, isDir));
+}
+
+export function discardDraftsUnderPath(project: Project, path: string, isDir: boolean) {
+  for (const [key, draft] of drafts) {
+    if (underPath(project, draft, path, isDir)) discardDraft(key);
+  }
+}
+
+export function renameDraftPaths(project: Project, oldPath: string, newPath: string, isDir: boolean) {
+  if (oldPath === newPath) return;
+  const moved = [...drafts.values()].filter(draft => underPath(project, draft, oldPath, isDir));
+  if (!moved.length) return;
+  pending = new Set(pending);
+  for (const draft of moved) {
+    const path = rewritePath(draft.path, oldPath, newPath, isDir);
+    const key = absolutePath(project, path);
+    drafts.delete(draft.key);
+    drafts.set(key, { ...draft, key, path, name:basename(path) });
+    if (pending.delete(draft.key)) pending.add(key);
+    function migrate<T extends { key: string }>(store: Map<string, T>) {
+      const item = store.get(draft.key);
+      if (!item) return;
+      store.delete(draft.key);
+      item.key = key;
+      store.set(key, item);
+    }
+    migrate(readers);
+    migrate(composing);
+    migrate(saves);
+  }
+  for (const listener of listeners) listener();
+}
 // A folder may overlap another open root, or own the last read of a
 // window-wide external document. Closing it must not discard a shared draft
 // or leave future saves pointing at a revoked workspace.
@@ -110,9 +154,10 @@ export function openDraft(project: Project, path: string, disk: Preview) {
 // Marked text lives in WebKit, not yet in draft.text. Don't reload the
 // document underneath it if a different window saves during candidate entry.
 export function beginComposition(key: string) {
-  const session: { disk?: Disk } = {};
+  const session: { key: string; disk?: Disk } = { key };
   composing.set(key, session);
   return () => {
+    const key = session.key;
     if (composing.get(key) !== session) return;
     composing.delete(key);
     if (session.disk) applyDiskUpdate(key, session.disk);
@@ -158,19 +203,20 @@ export function dismissSaveError(key: string) {
 
 export function discardDraft(key: string) {
   composing.delete(key);
+  saves.delete(key);
   if (drafts.has(key)) publish(key);
 }
 
-type Save = { queued: boolean; promise: Promise<boolean> };
+type Save = { key: string; queued: boolean; promise: Promise<boolean> };
 const saves = new Map<string, Save>();
 
-async function flush(key: string, job: Save, overwriteRevision?: string) {
+async function flush(job: Save, overwriteRevision?: string) {
   try {
     do {
-      const draft = getDraft(key);
+      const draft = getDraft(job.key);
       if (!draft?.dirty) return true;
       job.queued = false;
-      publish(key, { ...draft, saving:true, saveError:undefined });
+      publish(job.key, { ...draft, saving:true, saveError:undefined });
       let result: FileVersion;
       try {
         // Overwrite only the version shown in the conflict prompt. A third
@@ -178,27 +224,27 @@ async function flush(key: string, job: Save, overwriteRevision?: string) {
         result = await writeFile(draft.projectId, draft.path, draft.text, overwriteRevision ?? draft.baseRevision,
           draft.encoding, draft.eol);
       } catch (error) {
-        const current = getDraft(key);
-        if (!current) return false;
-        publish(key, { ...current, saving:false, saveError:String(error) });
+        const current = getDraft(job.key);
+        if (!current || saves.get(job.key) !== job) return false;
+        publish(job.key, { ...current, saving:false, saveError:String(error) });
         if (error === "conflict") {
           // A watcher can miss the change, e.g. while the window was hidden.
-          const disk = await readFile(draft.projectId, draft.path).catch(() => undefined);
-          if (disk?.editable) applyDiskUpdate(key, disk);
+          const disk = await readFile(current.projectId, current.path).catch(() => undefined);
+          if (disk?.editable && saves.get(job.key) === job) applyDiskUpdate(job.key, disk);
         }
         return false;
       }
-      const current = getDraft(key);
-      if (!current) return false;
+      const current = getDraft(job.key);
+      if (!current || saves.get(job.key) !== job) return false;
       const dirty = normalize(current.text) !== normalize(draft.text);
-      publish(key, { ...current, ...fromDisk({ ...result, text:draft.text }),
+      publish(job.key, { ...current, ...fromDisk({ ...result, text:draft.text }),
         text:current.text, dirty, lastSavedRevision:result.revision });
       current.refresh();
       overwriteRevision = undefined;
     } while (job.queued);
-    return !getDraft(key)?.dirty;
+    return !getDraft(job.key)?.dirty;
   } finally {
-    saves.delete(key);
+    if (saves.get(job.key) === job) saves.delete(job.key);
   }
 }
 
@@ -209,9 +255,9 @@ export function saveDraft(key: string, overwriteRevision?: string): Promise<bool
     return active.promise;
   }
   if (!getDraft(key)?.dirty) return Promise.resolve(true);
-  const job: Save = { queued:false, promise:Promise.resolve(false) };
+  const job: Save = { key, queued:false, promise:Promise.resolve(false) };
   saves.set(key, job);
-  job.promise = flush(key, job, overwriteRevision);
+  job.promise = flush(job, overwriteRevision);
   return job.promise;
 }
 

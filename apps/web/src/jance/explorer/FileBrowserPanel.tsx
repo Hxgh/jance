@@ -1,11 +1,12 @@
-import { useEffect, useRef, useState, type Dispatch } from "react";
+import { useEffect, useLayoutEffect, useRef, useState, type Dispatch } from "react";
+import { ContextMenu } from "@base-ui/react/context-menu";
 import { all, directories, type Batch } from "../core/updates";
 import { hasSource } from "../viewers/filePreviewMode";
 import { FileTree, useFileTree, useFileTreeSearch, useFileTreeSelector } from "@pierre/trees/react";
-import { canOpen, listDirectory, fileAction, type Change, type Project } from "../core/bridge";
+import { canOpen, createDirectory, createFile, listDirectory, fileAction, renameEntry, type Change, type Project, type RenamedEntry } from "../core/bridge";
 import type { GitStatus } from "@pierre/trees";
 import { errorMessage, pierreTreeLabels, type Translate } from "../core/i18n";
-import type { Action, Group } from "../core/tabs";
+import { rewritePath, type Action, type Group } from "../core/tabs";
 
 import { T3_PIERRE_ICONS } from "~/pierre-icons";
 import { PIERRE_TREE_UNSAFE_CSS, pierreTreeStyle, titleClippedPierreTreeRow } from "~/pierre-tree-theme";
@@ -39,9 +40,17 @@ async function listing(id: number, directory: string) {
   return { paths, unloadedDirectories: paths.filter(path => path.endsWith("/")) };
 }
 
-type Props = { search:() => void; project: Project; changes: Change[]; selected?: string; t: Translate; dispatch: Dispatch<Action>; otherGroup?: Group };
+const parentDir = (path: string) => path.slice(0, path.lastIndexOf("/") + 1);
+const canManage = (path: string) => !!path && !path.split("/").some(part => part.toLowerCase() === ".git");
+const report = (detail: unknown) => window.dispatchEvent(new CustomEvent("file-error", { detail }));
+type Creation = { directory: string; folder: boolean };
+type Props = {
+  search:() => void; project: Project; changes: Change[]; selected?: string; t: Translate; dispatch: Dispatch<Action>; otherGroup?: Group;
+  onRenamePath?: (entry: RenamedEntry) => void;
+  onTrashPath?: (path: string, isDir: boolean) => Promise<boolean>;
+};
 
-export function FileBrowserPanel({ search, project, changes, selected, t, dispatch, otherGroup }: Props) {
+export function FileBrowserPanel({ search, project, changes, selected, t, dispatch, otherGroup, onRenamePath, onTrashPath }: Props) {
   const shortcut = useShortcuts();
   const folders = useRef(new Set<string>());
   const expansion = useRef<AbortController | null>(null);
@@ -53,6 +62,8 @@ export function FileBrowserPanel({ search, project, changes, selected, t, dispat
   const { id, root, updates } = project;
   const resolvedTheme = useRenderedAppearance();
   const syncing = useRef(false);
+  const renaming = useRef(false);
+  const [creation, setCreation] = useState<Creation>();
   const loaded = useRef(new Set<string>());
   function onOpenFile(path: string, mode: "preview" | "kept") {
     dispatch({ type: "open", path, preview: mode === "preview" });
@@ -67,13 +78,19 @@ export function FileBrowserPanel({ search, project, changes, selected, t, dispat
     fileTreeSearchMode: "hide-non-matches",
     icons: T3_PIERRE_ICONS,
     unsafeCSS: TREE_UNSAFE_CSS,
+    renaming: {
+      canRename: ({ path }) => !renaming.current && canManage(path),
+      onRename: ({ sourcePath, destinationPath, isFolder }) => { void handleRename(sourcePath, destinationPath, isFolder); },
+      onError: message => report(message.endsWith("already exists.") ? "alreadyExists" :
+        message.startsWith("Name cannot") ? "invalidName" : "renameFailed"),
+    },
     onExpandedChange: (path, isExpanded) => {
       const store = expandedSet(root);
       if (isExpanded) store.add(path);
       else store.delete(path);
     },
     onSelectionChange: (selectedPaths) => {
-      if (syncing.current) return;
+      if (syncing.current || renaming.current) return;
       const selectedPath = selectedPaths.at(-1);
       if (selectedPath && !selectedPath.endsWith("/")) onOpenFile(selectedPath, "preview");
     },
@@ -86,6 +103,86 @@ export function FileBrowserPanel({ search, project, changes, selected, t, dispat
   const expandTitle = t(expanded ? "collapseAll" : "expandAll");
   const [error, setError] = useState<unknown>();
   const [empty, setEmpty] = useState(false);
+
+  function replace(path: string, next: Awaited<ReturnType<typeof listing>>) {
+    const previous = syncing.current;
+    syncing.current = true;
+    try {
+      model.replaceChildren(path || null, next);
+      if (path) loaded.current.add(path);
+      else {
+        setEmpty(!next.paths.length);
+        setError(undefined);
+      }
+    } finally { syncing.current = previous; }
+  }
+
+  async function reload(directory: string) {
+    try {
+      const next = await load(directory);
+      if (!directory || model.getItem(directory)) replace(directory, next);
+    } catch (reason) {
+      if (!directory) setError(reason);
+    }
+  }
+
+  function updateFolders(path: string, next?: string) {
+    for (const paths of [expandedSet(root), loaded.current, folders.current]) {
+      for (const dir of [...paths]) {
+        if (!dir.startsWith(path + "/")) continue;
+        paths.delete(dir);
+        if (next) paths.add(rewritePath(dir, path, next, true));
+      }
+    }
+  }
+
+  async function handleRename(source: string, destination: string, folder: boolean) {
+    // Pierre moves the selection synchronously immediately after onRename.
+    renaming.current = syncing.current = true;
+    const directory = parentDir(source);
+    const newName = destination.slice(destination.lastIndexOf("/") + 1);
+    try {
+      let entry: RenamedEntry;
+      try {
+        entry = await renameEntry(id, source, newName);
+      } catch (err) {
+        report(err === "alreadyExists" || err === "invalidName" ? err : "renameFailed");
+        const original = folder ? source + "/" : source;
+        const optimistic = folder ? destination + "/" : destination;
+        if (model.getItem(optimistic) && !model.getItem(original)) model.move(optimistic, original);
+        await reload(directory);
+        if (model.getItem(original)) model.focusPath(original);
+        return;
+      }
+      if (entry.isDir) updateFolders(entry.oldPath, entry.newPath);
+      onRenamePath?.(entry);
+      await reload(directory);
+    } finally {
+      renaming.current = syncing.current = false;
+      updates.refresh();
+    }
+  }
+
+  async function created(path: string, { directory, folder }: Creation) {
+    setCreation(undefined);
+    treeSearch.close();
+    await reload(directory);
+    const parent = directory && model.getItem(directory);
+    if (parent && "expand" in parent) parent.expand();
+    updates.refresh();
+    if (!folder) onOpenFile(path, "kept");
+    else if (model.getItem(path + "/")) {
+      model.focusPath(path + "/");
+      model.scrollToPath(path + "/");
+    }
+  }
+
+  function createActions(directory: string, close: () => void) {
+    return <>
+      <button onClick={() => { close(); setCreation({ directory, folder:false }); }}>{t("newFile")}</button>
+      <button onClick={() => { close(); setCreation({ directory, folder:true }); }}>{t("newFolder")}</button>
+    </>;
+  }
 
   useEffect(() => () => expansion.current?.abort(), []);
   async function toggleFolders() {
@@ -187,17 +284,10 @@ export function FileBrowserPanel({ search, project, changes, selected, t, dispat
         try {
           const next = await load(path);
           if (!active) return;
-          if (path && !model.getItem(path)) continue;
-          syncing.current = true;
-          model.replaceChildren(path || null, next);
-          if (!path) {
-            setEmpty(!next.paths.length);
-            setError(undefined);
-          }
+          if (renaming.current || (path && !model.getItem(path))) continue;
+          replace(path, next);
         } catch (reason) {
           if (active && !path) setError(reason);
-        } finally {
-          syncing.current = false;
         }
       }
       running = false;
@@ -237,9 +327,9 @@ export function FileBrowserPanel({ search, project, changes, selected, t, dispat
     return () => { active = false; stop(); };
   }, [model, selected]);
 
-  return <div data-allow-contextmenu onContextMenu={event => {
-    if (!(event.target instanceof HTMLInputElement)) event.preventDefault();
-  }} className="file-browser-panel min-h-0 flex-1 flex flex-col">
+  return <div data-allow-contextmenu className="file-browser-panel min-h-0 flex-1 flex flex-col">
+    {creation && <CreateDialog project={project} target={creation} t={t}
+      close={() => setCreation(undefined)} created={path => void created(path, creation)} />}
     <div className="file-browser-toolbar" role="search">
       <Tooltip label={t("refresh")}>
         <button type="button" className="git-toolbar-button" aria-label={t("refresh")} onClick={updates.refresh}><RefreshCw /></button>
@@ -260,6 +350,11 @@ export function FileBrowserPanel({ search, project, changes, selected, t, dispat
       </Tooltip>
       <span className="sr-only" aria-live="polite">{treeSearch.matchingPaths.length}</span>
     </div>
+    <ContextMenu.Root>
+    <ContextMenu.Trigger className="min-h-0 flex-1 flex flex-col" onContextMenu={event => {
+      if (event.nativeEvent.composedPath().some(node => node instanceof HTMLElement &&
+        node.matches("[data-item-path], .context-menu, input"))) event.preventBaseUIHandler();
+    }}>
     {(error || empty) ? <div className="message">{error ? errorMessage(t, error) : t("empty")}</div> : null}
     <FileTree model={model} aria-label={t("files")} className="min-h-0 flex-1 overflow-hidden"
       onClickCapture={(event) => {
@@ -269,7 +364,8 @@ export function FileBrowserPanel({ search, project, changes, selected, t, dispat
           event.ctrlKey ||
           event.metaKey ||
           event.shiftKey ||
-          event.altKey
+          event.altKey ||
+          event.nativeEvent.composedPath().some(node => node instanceof HTMLInputElement)
         ) {
           return;
         }
@@ -291,11 +387,14 @@ export function FileBrowserPanel({ search, project, changes, selected, t, dispat
       renderContextMenu={(item, context) => {
         const isDir = item.kind === "directory";
         const target = isDir ? item.path.replace(/\/+$/, "") : item.path;
-        if (!target) return null;
+        if (!canManage(target)) return null;
         return <div className="context-menu" style={{
-          top: Math.min(context.anchorRect.bottom, window.innerHeight - (isDir ? 136 : 230)),
-          left: Math.min(context.anchorRect.left, window.innerWidth - 210),
+          top: Math.max(4, Math.min(context.anchorRect.bottom, window.innerHeight - (isDir ? 252 : 344))),
+          left: Math.max(4, Math.min(context.anchorRect.left, window.innerWidth - 210)),
+          maxHeight:"calc(100vh - 8px)", overflowY:"auto",
         }}>
+          {createActions(isDir ? target + "/" : parentDir(target), context.close)}
+          <hr />
           {!isDir && <>
             <button onClick={() => { context.close(); onOpenFile(target, "kept"); }}>{t("openInNewTab")}</button>
             {otherGroup !== undefined && <button onClick={() => { context.close(); dispatch({ type: "open", path: target, destination:{ group:otherGroup } }); }}>
@@ -310,8 +409,74 @@ export function FileBrowserPanel({ search, project, changes, selected, t, dispat
             <button onClick={() => { context.close(); void fileAction(project, target, "vscode"); }}>{t("vscode")}</button>}
           {!isDir && canOpen(project, target) &&
             <button onClick={() => { context.close(); void fileAction(project, target, "open"); }}>{t("external")}</button>}
+          <hr />
+          <button onClick={() => { context.close(); model.startRenaming(item.path); }}>{t("rename")}<kbd>F2</kbd></button>
+          <button className="context-menu-danger" onClick={() => {
+            context.close();
+            void onTrashPath?.(target, isDir).then(removed => { if (removed && isDir) updateFolders(target); });
+          }}>{t("moveToTrash")}</button>
         </div>;
       }}
     />
+    </ContextMenu.Trigger>
+    <ContextMenu.Portal>
+      <ContextMenu.Positioner className="z-[150]" collisionPadding={6}>
+        <ContextMenu.Popup className="context-menu tab-menu" finalFocus={false}>
+          <ContextMenu.Item render={<button />} onClick={() => setCreation({ directory:"", folder:false })}>{t("newFile")}</ContextMenu.Item>
+          <ContextMenu.Item render={<button />} onClick={() => setCreation({ directory:"", folder:true })}>{t("newFolder")}</ContextMenu.Item>
+        </ContextMenu.Popup>
+      </ContextMenu.Positioner>
+    </ContextMenu.Portal>
+    </ContextMenu.Root>
   </div>;
+}
+
+function CreateDialog({ project, target, t, close, created }: {
+  project: Project; target: Creation; t: Translate; close: () => void; created: (path: string) => void;
+}) {
+  const dialog = useRef<HTMLDialogElement>(null);
+  const input = useRef<HTMLInputElement>(null);
+  const [error, setError] = useState<"alreadyExists" | "invalidName" | "createFailed">();
+  const [busy, setBusy] = useState(false);
+  const title = t(target.folder ? "newFolder" : "newFile");
+  useLayoutEffect(() => {
+    const el = dialog.current!;
+    el.showModal();
+    input.current?.focus();
+    return () => el.close();
+  }, []);
+
+  async function submit() {
+    if (busy) return;
+    const name = input.current!.value;
+    if (!name.trim() || /[\\/]/.test(name)) {
+      setError("invalidName");
+      input.current?.focus();
+      return;
+    }
+    setBusy(true);
+    try {
+      const create = target.folder ? createDirectory : createFile;
+      created(await create(project.id, target.directory, name));
+    } catch (err) {
+      setError(err === "alreadyExists" || err === "invalidName" ? err : "createFailed");
+      setBusy(false);
+      input.current?.select();
+    }
+  }
+
+  return <dialog ref={dialog} className="jance-confirm" aria-label={title}
+    onCancel={event => { event.preventDefault(); if (!busy) close(); }}>
+    <form className="entry-create" onSubmit={event => { event.preventDefault(); void submit(); }}>
+      <h2 className="jance-confirm-title">{title}</h2>
+      <span className="jance-confirm-path">{project.name}/{target.directory}</span>
+      <input ref={input} aria-label={t("entryNamePlaceholder")} placeholder={t("entryNamePlaceholder")}
+        readOnly={busy} aria-invalid={!!error} onChange={() => setError(undefined)} />
+      {error && <span role="alert" className="jance-confirm-err">{t(error)}</span>}
+      <footer className="jance-confirm-actions">
+        <button type="button" className="jance-btn is-outline" disabled={busy} onClick={close}>{t("cancel")}</button>
+        <button type="submit" className="jance-btn is-primary" disabled={busy}>{t("create")}</button>
+      </footer>
+    </form>
+  </dialog>;
 }

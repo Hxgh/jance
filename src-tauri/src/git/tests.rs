@@ -107,6 +107,7 @@ fn reads_only_the_correct_side_and_leaves_index_unchanged() {
     let path = sub.join(file);
     fs::write(&path, "base\n").unwrap();
     assert_eq!(changes(&sub).unwrap()[0].status, '?');
+    assert!(patch(&sub, file, false).unwrap().ends_with("+base\n"));
     run(root, &["add", "."]);
     assert!(patch(&sub, file, true).unwrap().contains("+base"));
     run(root, &["commit", "-m", "init"]);
@@ -146,6 +147,18 @@ fn degrades_binary_and_large_diffs() {
 }
 
 #[test]
+fn untracked_patch_requires_the_exact_repo_relative_file() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path();
+    run(root, &["init"]);
+    let nested = root.join("folder");
+    fs::create_dir(&nested).unwrap();
+    fs::write(nested.join("note"), "text").unwrap();
+    assert!(patch(root, "folder", false).unwrap().is_empty());
+    assert!(patch(&nested, "note", false).unwrap().contains("+text"));
+}
+
+#[test]
 fn batch_patches_keeps_per_file_errors_and_stats() {
     let dir = tempfile::tempdir().unwrap();
     let root = dir.path();
@@ -154,20 +167,30 @@ fn batch_patches_keeps_per_file_errors_and_stats() {
     fs::write(root.join("blob.bin"), b"\0\x03").unwrap();
     run(root, &["add", "."]);
     run(root, &["commit", "-m", "initial"]);
+    assert!(patch(root, "ok.txt", false).unwrap().is_empty());
     fs::write(root.join("ok.txt"), "two\nthree\n").unwrap();
     fs::write(root.join("blob.bin"), b"\0\x05").unwrap();
     fs::write(root.join("untracked.txt"), "new").unwrap();
+    fs::write(root.join("empty.txt"), "").unwrap();
+    fs::write(root.join("untracked.bin"), b"a\0b").unwrap();
     let files = batch_patches(root, None).unwrap();
-    let ok = files.iter().find(|file| file.path == "ok.txt").unwrap();
+    let find = |path: &str| files.iter().find(|file| file.path == path).unwrap();
+    let ok = find("ok.txt");
     assert_eq!((ok.additions, ok.deletions), (2, 1));
     assert_eq!(ok.error, None);
-    assert!(files
-        .iter()
-        .any(|file| file.error.as_deref() == Some("binary")));
-    assert!(files
-        .iter()
-        .any(|file| file.status == '?' && file.patch.is_none()));
+    assert_eq!(find("blob.bin").error.as_deref(), Some("binary"));
+    let new = find("untracked.txt");
+    assert_eq!(new.status, '?');
+    assert_eq!((new.additions, new.deletions), (1, 0));
+    let expected = "diff --git a/untracked.txt b/untracked.txt\nnew file mode 100644\n--- /dev/null\n+++ b/untracked.txt\n@@ -0,0 +1,1 @@\n+new\n\\ No newline at end of file\n";
+    assert_eq!(new.patch.as_deref(), Some(expected));
+    assert_eq!(patch(root, "untracked.txt", false).unwrap(), expected);
+    assert!(patch(root, "untracked.txt", true).unwrap().is_empty());
+    assert!(find("empty.txt").patch.is_none());
+    assert!(find("empty.txt").error.is_none());
+    assert_eq!(find("untracked.bin").error.as_deref(), Some("binary"));
     run(root, &["add", "ok.txt"]);
+    assert!(patch(root, "ok.txt", false).unwrap().is_empty());
     fs::write(root.join("ok.txt"), "+++ added\n").unwrap();
     let staged = batch_patches(root, Some(("staged", ""))).unwrap();
     let unstaged = batch_patches(root, Some(("unstaged", ""))).unwrap();
@@ -186,6 +209,23 @@ fn batch_patches_keeps_per_file_errors_and_stats() {
         assert_eq!(files[0].path, "ok.txt");
         assert_eq!((files[0].additions, files[0].deletions), (2, 1));
     }
+}
+
+#[test]
+fn untracked_patches_preserve_paths_lines_and_limits() {
+    assert_eq!(
+        patch_path('b', "例\t\"x\"\\\n.txt"),
+        "\"b/例\\t\\\"x\\\"\\\\\\n.txt\""
+    );
+    let dir = tempfile::tempdir().unwrap();
+    let file = dir.path().join("file");
+    let read = || untracked_patch(dir.path(), "file");
+    fs::write(&file, "例\r\n\n").unwrap();
+    assert!(read().unwrap().ends_with("@@ -0,0 +1,2 @@\n+例\r\n+\n"));
+    fs::write(&file, "\n".repeat(20_001)).unwrap();
+    assert_eq!(read().unwrap_err(), "large");
+    fs::write(&file, "x".repeat(16_385)).unwrap();
+    assert_eq!(read().unwrap_err(), "large");
 }
 
 #[test]

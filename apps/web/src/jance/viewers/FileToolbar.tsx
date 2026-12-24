@@ -5,16 +5,36 @@ import { FileBreadcrumbs } from "../explorer/FileBreadcrumbs";
 import { OpenInPicker } from "../explorer/OpenInPicker";
 import { Menu, MenuItem, MenuPopup, MenuTrigger } from "~/components/ui/menu";
 import { previewKind } from "./filePreviewMode";
-import { absolutePath, fileAction, type Project } from "../core/bridge";
+import { absolutePath, fileAction, type FileVersion, type Project } from "../core/bridge";
 import { useMessages } from "../core/i18n";
 import { useShortcuts } from "../core/shortcuts";
 import { isExternal } from "../core/tabs";
 
 export type FileTools = { navigate:(path:string) => void };
 
-export function FileToolbar({ project, path, navigate, text, pageOnly, source, wrap, command, editing, dirty, saving }: FileTools & {
+function formatEncoding(encoding?: FileVersion["encoding"]) {
+  switch (encoding) {
+    case "utf-8": return "UTF-8";
+    case "utf-8-bom": return "UTF-8 BOM";
+    case "utf-16le": return "UTF-16 LE";
+    case "utf-16be": return "UTF-16 BE";
+    case "gb18030": return "GB18030";
+    case "euc-kr": return "EUC-KR";
+    default: return "";
+  }
+}
+
+function formatEol(eol?: FileVersion["eol"]) {
+  if (eol === "lf") return "LF";
+  if (eol === "crlf") return "CRLF";
+  if (eol === "mixed") return "CRLF/LF";
+  return "";
+}
+
+export function FileToolbar({ project, path, navigate, text, pageOnly, source, wrap, command, editing, dirty, saving, encoding, eol }: FileTools & {
   editing?:boolean; dirty?:boolean; saving?:boolean;
   project:Project; path:string; text?:string; pageOnly?:boolean; source?:boolean; wrap?:boolean;
+  encoding?:FileVersion["encoding"]; eol?:FileVersion["eol"];
   command?:(name:string) => void;
 }) {
   const t = useMessages();
@@ -81,6 +101,10 @@ export function FileToolbar({ project, path, navigate, text, pageOnly, source, w
           </>}
           <MenuItem onClick={() => void fileAction(project, path, "path")}>{t("path")}</MenuItem>
           {!project.file && !isExternal(path) && <MenuItem onClick={() => void fileAction(project, path, "relative")}>{t("relative")}</MenuItem>}
+          {encoding && <>
+            <div className="git-menu-separator" />
+            <MenuItem disabled>{[formatEncoding(encoding), formatEol(eol)].filter(Boolean).join(" · ")}</MenuItem>
+          </>}
         </MenuPopup>
       </Menu>
     </div>

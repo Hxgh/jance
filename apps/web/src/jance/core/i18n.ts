@@ -1,7 +1,12 @@
 import { translator } from "../kit/i18n";
 import { createContext, useContext } from "react";
 
+const windows = /Win/.test(navigator.platform);
+const mac = /Mac/.test(navigator.platform);
 const zh = {
+  newFile:"新建文件", newFolder:"新建文件夹", moveToTrash:windows ? "移至回收站" : mac ? "移至废纸篓" : "永久删除",
+  create:"创建", entryNamePlaceholder:"输入名称", alreadyExists:"已存在同名文件或文件夹", invalidName:"名称无效",
+  renameFailed:"无法重命名", createFailed:"无法创建", trashFailed:windows ? "无法移至回收站" : mac ? "无法移至废纸篓" : "无法删除",
   edit:"编辑", finishEdit:"完成编辑", save:"保存", discard:"放弃更改", discardAll:"放弃全部未暂存更改", unsaved:"有未保存的更改",
   saveQuestion:"保存更改？", dontSave:"不保存", cancel:"取消", saveClose:"保存并关闭",
   saveAllClose:"保存全部并关闭", discardClose:"放弃更改并关闭",
@@ -56,7 +61,9 @@ const zh = {
   left: "暂存区", right: "工作区", head: "上次提交", split: "左右分屏", merge: "合并分屏",
   sidebar: "切换侧栏", close: "关闭标签", closePane: "关闭此栏", openRight: "在右侧打开",
   loading: "正在读取…", empty: "空文件夹", select: "选择文件", emptyFile: "空文件",
-  binary: "不支持预览二进制或非 UTF-8 文件", read: "无法读取文件或目录", workspace: "工作区已切换",
+  binary: "不支持预览二进制或未知编码文件", read: "无法读取文件或目录", workspace: "工作区已切换",
+  readOnlyEncoding: "只读预览", copySvg: "复制 SVG", fitPage: "适合整页",
+  matchCase: "区分大小写", wholeWord: "全字匹配", regexSearch: "正则表达式", invalidRegex: "正则表达式无效",
   large: "变更超出预览限制", metadata: "仅文件属性或空文件变更", conflict: "文件存在冲突",
   noGit: "未找到 Git", noRepo: "此目录不在 Git 仓库中", gitError: "无法读取 Git 变更",
   prev: "上一页", next: "下一页", plain: "纯文本预览", resize: "调整分栏宽度",
@@ -68,6 +75,10 @@ const zh = {
   checkerboard: "透明底纹", fitWindow: "适应窗口", actualSize: "实际大小", sortKeys: "按键排序",
 };
 const en: typeof zh = {
+  newFile:"New File", newFolder:"New Folder", moveToTrash:windows ? "Move to Recycle Bin" : mac ? "Move to Trash" : "Permanently Delete",
+  create:"Create", entryNamePlaceholder:"Enter a name", alreadyExists:"A file or folder with this name already exists.", invalidName:"Invalid name.",
+  renameFailed:"Could not rename this item.", createFailed:"Could not create this item.",
+  trashFailed:windows ? "Could not move this item to the Recycle Bin." : mac ? "Could not move this item to the Trash." : "Could not delete this item.",
   edit:"Edit", finishEdit:"Finish editing", save:"Save", discard:"Discard changes", discardAll:"Discard all unstaged", unsaved:"Unsaved changes",
   saveQuestion:"Save changes?", dontSave:"Don’t save", cancel:"Cancel", saveClose:"Save and close",
   saveAllClose:"Save all and close", discardClose:"Discard changes and close",
@@ -122,7 +133,9 @@ const en: typeof zh = {
   left: "Index", right: "Working tree", head: "Last commit", split: "Split view", merge: "Close split",
   sidebar: "Toggle sidebar", close: "Close tab", closePane: "Close pane", openRight: "Open on the right",
   loading: "Loading…", empty: "Empty folder", select: "Select a file", emptyFile: "Empty file",
-  binary: "Cannot preview binary or non-UTF-8 files", read: "Cannot read file or folder", workspace: "Workspace changed",
+  binary: "Cannot preview binary or unsupported text encodings", read: "Cannot read file or folder", workspace: "Workspace changed",
+  readOnlyEncoding: "Read-only preview", copySvg: "Copy SVG", fitPage: "Fit page",
+  matchCase: "Match case", wholeWord: "Whole word", regexSearch: "Regular expression", invalidRegex: "Invalid regular expression",
   large: "Changes exceed the preview limit", metadata: "Only file metadata or an empty file changed", conflict: "Unresolved conflict",
   noGit: "Git not found", noRepo: "Not a Git repository", gitError: "Cannot read Git changes",
   prev: "Previous page", next: "Next page", plain: "Plain text", resize: "Resize panes",

@@ -16,7 +16,7 @@ import {
   type PDFPageProxy,
   type RenderTask,
 } from "pdfjs-dist";
-import { ChevronDown, ChevronUp, ListTree, Lock, Minus, Plus, RotateCw, Search, X } from "lucide-react";
+import { ChevronDown, ChevronUp, ListTree, Lock, Maximize2, Minus, Plus, RotateCw, Search, X } from "lucide-react";
 import { Button } from "~/components/ui/button";
 import { Tooltip } from "~/components/ui/tooltip";
 import { isElementOfAnyWindow } from "~/lib/ownerWindow";
@@ -763,6 +763,22 @@ export default function PdfViewer({ size, read, position, current, onError, t, m
     changeZoom(next);
   };
 
+  const fitPage = () => {
+    const node = scroll.current;
+    const ratio = ratios[currentPage];
+    if (!node || !ratio) return;
+    // The virtual layout normalizes every page to the same width.
+    const fit = Math.min(
+      (viewport.width - 2 * PDF_PAGE_GAP) / pageWidth,
+      (viewport.height - 2 * PDF_PAGE_GAP) / (pageWidth * ratio),
+    );
+    const next = Math.min(PDF_MAX_ZOOM, Math.max(PDF_MIN_ZOOM, fit));
+    // Anchor zoom at the page top, including when the scale is already correct.
+    showPage(currentPage);
+    node.scrollLeft = 0;
+    if (next !== zoom) changeZoom(next);
+  };
+
   useLayoutEffect(() => {
     const anchor = zoomAnchor.current;
     zoomAnchor.current = null;
@@ -986,6 +1002,7 @@ export default function PdfViewer({ size, read, position, current, onError, t, m
   const pageLabel = (index: number) => (zh ? `第 ${index + 1} 页` : `Page ${index + 1}`);
   const goPageLabel = zh ? "跳转到页" : "Go to page";
   const fitWidthLabel = zh ? "适合宽度" : "Fit width";
+  const fitPageLabel = zh ? "适合整页" : "Fit page";
   const resetToFitLabel = zoom === null ? (zh ? "实际大小 (100%)" : "Actual size (100%)") : fitWidthLabel;
   const findLabel = zh ? "在 PDF 中查找" : "Find in PDF";
   const closeFindLabel = zh ? "关闭" : "Close";
@@ -1131,6 +1148,11 @@ export default function PdfViewer({ size, read, position, current, onError, t, m
               onClick={() => stepZoom(1)}
             >
               <Plus />
+            </Button>
+          </Tooltip>
+          <Tooltip label={fitPageLabel}>
+            <Button size="icon-xs" variant="ghost-muted" aria-label={fitPageLabel} onClick={fitPage}>
+              <Maximize2 />
             </Button>
           </Tooltip>
           <span className="pdf-toolbar-sep" aria-hidden="true" />

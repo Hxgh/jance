@@ -6,7 +6,7 @@ import { Menu, MenuItem, MenuPopup, MenuTrigger } from "~/components/ui/menu";
 import { Tooltip } from "~/components/ui/tooltip";
 import { FileExplorerPane } from "../explorer/FileExplorerPane";
 import { useWindowTheme } from "~/hooks/useTheme";
-import { absolutePath, activateProject, chooseProject, closeProject, gitChanges, historyActivate, historyList, newWindow, openPath, syncSnapButton, updateDock, windowEdited, type Change, type HistoryEntry, type Project } from "../core/bridge";
+import { absolutePath, activateProject, chooseProject, closeProject, gitChanges, historyActivate, historyList, newWindow, openPath, syncSnapButton, trashEntry, updateDock, windowEdited, type Change, type HistoryEntry, type Project } from "../core/bridge";
 import { activeTab, isExternal, other, reduce, stripTabs, type Action, type Destination, type Group, type Tab } from "../core/tabs";
 import { dropDestination, useDrops } from "../core/drop";
 import { remember, restore, type Snapshot } from "../core/session";
@@ -15,7 +15,7 @@ import { useDrawerSide, type DrawerSide } from "../core/layout";
 import { setupWindowChrome } from "../kit/panel";
 import { TabStrip } from "./TabStrip";
 import { UnsavedDialog, type CloseRequest, type GuardClose } from "./UnsavedDialog";
-import { getDirtyKeys, hasOtherOpenTab, planProjectClose, useDirtyKeys } from "../core/drafts";
+import { dirtyKeysUnderPath, discardDraftsUnderPath, getDirtyKeys, hasOtherOpenTab, planProjectClose, renameDraftPaths, useDirtyKeys } from "../core/drafts";
 import { useGitActions } from "../git/GitCommitDock";
 import { matchShortcut, useShortcuts } from "../core/shortcuts";
 import { errorMessage, Language, messages, useMessages } from "../core/i18n";
@@ -222,6 +222,28 @@ function Workbench({ documents, project, incoming, open, submitPath, error, loca
     }
     guard({ scope:"tabs", keys:[...keys], proceed:() => dispatch(action) });
   }, [project, guard, state, collection.items]);
+  async function trashPath(path: string, isDir: boolean) {
+    if (!project || project.file) return false;
+    const keys = dirtyKeysUnderPath(project, path, isDir);
+    // Don't lose unsaved edits if the user cancels the subsequent native dialog.
+    if (keys.length) {
+      const proceed = await new Promise<boolean>(resolve => guard({
+        scope:"tabs", keys, deferDiscard:true, proceed:() => resolve(true), onCancel:() => resolve(false),
+      }));
+      if (!proceed) return false;
+    }
+    try {
+      const trashed = await trashEntry(project.id, path);
+      if (!trashed) return false;
+      discardDraftsUnderPath(project, trashed.path, trashed.isDir);
+      dispatch({ type:"removePath", ...trashed });
+      project.updates.refresh();
+      return true;
+    } catch {
+      window.dispatchEvent(new CustomEvent("file-error", { detail:"trashFailed" }));
+      return false;
+    }
+  }
   const tab = activeTab(state);
   const dual = state.tabs.some(item => item.group === 1);
   const [sidebar, setSidebar] = useState(saved.sidebar);
@@ -571,6 +593,11 @@ function Workbench({ documents, project, incoming, open, submitPath, error, loca
         {tab?.kind === "review" ? <div className="file-explorer-content" ref={setTree} /> :
           <Suspense fallback={<div className="message small">{t("loading")}</div>}>
             <FileBrowserPanel project={project} changes={changes} search={() => setFinder("content")}
+              onRenamePath={entry => {
+                renameDraftPaths(project, entry.oldPath, entry.newPath, entry.isDir);
+                dispatch({ type:"renamePath", ...entry });
+              }}
+              onTrashPath={trashPath}
               selected={tab?.kind === "file" && !isExternal(tab.page.path) ? tab.page.path : undefined}
               dispatch={dispatch} t={t} otherGroup={tab ? other(tab.group) : undefined} />
           </Suspense>}
