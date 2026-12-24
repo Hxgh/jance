@@ -16,8 +16,9 @@ import {
   type PDFPageProxy,
   type RenderTask,
 } from "pdfjs-dist";
-import { ChevronDown, ChevronUp, ListTree, Lock, Maximize2, Minus, Plus, RotateCw, Search, X } from "lucide-react";
+import { ChevronDown, ChevronUp, ListTree, Lock, Minus, Plus, RotateCw, Search, X } from "lucide-react";
 import { Button } from "~/components/ui/button";
+import { Menu, MenuItem, MenuPopup, MenuTrigger } from "~/components/ui/menu";
 import { Tooltip } from "~/components/ui/tooltip";
 import { isElementOfAnyWindow } from "~/lib/ownerWindow";
 import { cn } from "~/lib/utils";
@@ -763,6 +764,11 @@ export default function PdfViewer({ size, read, position, current, onError, t, m
     changeZoom(next);
   };
 
+  const fitWidth = () => {
+    changeZoom(null);
+    if (scroll.current) scroll.current.scrollLeft = 0;
+  };
+
   const fitPage = () => {
     const node = scroll.current;
     const ratio = ratios[currentPage];
@@ -820,19 +826,13 @@ export default function PdfViewer({ size, read, position, current, onError, t, m
     openOrFocusFind,
     zoomIn: () => stepZoom(1),
     zoomOut: () => stepZoom(-1),
-    resetZoom: () => {
-      changeZoom(null);
-      if (scroll.current) scroll.current.scrollLeft = 0;
-    },
+    resetZoom: fitWidth,
   });
   keyCommandRef.current = {
     openOrFocusFind,
     zoomIn: () => stepZoom(1),
     zoomOut: () => stepZoom(-1),
-    resetZoom: () => {
-      changeZoom(null);
-      if (scroll.current) scroll.current.scrollLeft = 0;
-    },
+    resetZoom: fitWidth,
   };
 
   useEffect(() => {
@@ -1003,7 +1003,9 @@ export default function PdfViewer({ size, read, position, current, onError, t, m
   const goPageLabel = zh ? "跳转到页" : "Go to page";
   const fitWidthLabel = zh ? "适合宽度" : "Fit width";
   const fitPageLabel = zh ? "适合整页" : "Fit page";
-  const resetToFitLabel = zoom === null ? (zh ? "实际大小 (100%)" : "Actual size (100%)") : fitWidthLabel;
+  const actualSizeLabel = zh ? "实际大小 (100%)" : "Actual size (100%)";
+  const zoomLabel = zh ? "缩放" : "Zoom";
+  const zoomValue = zoom === null ? fitWidthLabel : `${Math.round(scale * 100)}%`;
   const findLabel = zh ? "在 PDF 中查找" : "Find in PDF";
   const closeFindLabel = zh ? "关闭" : "Close";
   const prevMatchLabel = zh ? "上一个匹配" : "Previous match";
@@ -1121,24 +1123,20 @@ export default function PdfViewer({ size, read, position, current, onError, t, m
               <Minus />
             </Button>
           </Tooltip>
-          <Tooltip label={resetToFitLabel}>
-            <Button
-              size="xs"
-              variant="ghost"
-              className="pdf-zoom-reset"
-              aria-label={resetToFitLabel}
-              onClick={() => {
-                if (zoom === null) {
-                  changeZoom(1);
-                } else {
-                  changeZoom(null);
-                  if (scroll.current) scroll.current.scrollLeft = 0;
-                }
-              }}
+          <Menu>
+            <MenuTrigger
+              render={<Button size="xs" variant="ghost" className="pdf-zoom-menu" />}
+              aria-label={`${zoomLabel}: ${zoomValue}`}
             >
-              {zoom === null ? fitWidthLabel : `${Math.round(scale * 100)}%`}
-            </Button>
-          </Tooltip>
+              {zoomValue}
+              <ChevronDown className="size-3" />
+            </MenuTrigger>
+            <MenuPopup width="content">
+              <MenuItem onClick={fitWidth}>{fitWidthLabel}</MenuItem>
+              <MenuItem onClick={fitPage}>{fitPageLabel}</MenuItem>
+              <MenuItem onClick={() => changeZoom(1)}>{actualSizeLabel}</MenuItem>
+            </MenuPopup>
+          </Menu>
           <Tooltip label={t("larger")}>
             <Button
               size="icon-xs"
@@ -1148,11 +1146,6 @@ export default function PdfViewer({ size, read, position, current, onError, t, m
               onClick={() => stepZoom(1)}
             >
               <Plus />
-            </Button>
-          </Tooltip>
-          <Tooltip label={fitPageLabel}>
-            <Button size="icon-xs" variant="ghost-muted" aria-label={fitPageLabel} onClick={fitPage}>
-              <Maximize2 />
             </Button>
           </Tooltip>
           <span className="pdf-toolbar-sep" aria-hidden="true" />

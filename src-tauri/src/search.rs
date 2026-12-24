@@ -78,6 +78,41 @@ pub struct Results {
     pub truncated: bool,
 }
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Targets {
+    SingleFile,
+    Files,
+    Tree,
+}
+
+pub fn search_tree(
+    root: &Path,
+    query: &str,
+    cancelled: impl Fn() -> bool + Sync,
+) -> Result<Results, String> {
+    if cancelled() {
+        return Err("cancelled".into());
+    }
+    if !fs::symlink_metadata(root).map_err(|_| "read")?.is_dir() {
+        return Err("workspace".into());
+    }
+    // Match Pierre's path filter, not Finder's smart-case fuzzy ranking.
+    let query = query.trim().replace('\\', "/").to_lowercase();
+    if query.is_empty() {
+        return Ok(Results {
+            hits: Vec::new(),
+            truncated: false,
+        });
+    }
+    collect_hits(root, Targets::Tree, &cancelled, LIST_PROBE_ENTRIES, || {
+        |_, path, hits| {
+            if path.to_lowercase().contains(&query) {
+                hits.push(file_hit(path));
+            }
+        }
+    })
+}
+
 #[allow(dead_code)]
 pub fn search(
     root: &Path,
@@ -107,10 +142,13 @@ pub fn search_with_options(
         });
     }
 
-    let single_file = meta.is_file();
-    if !single_file && !meta.is_dir() {
+    let targets = if meta.is_file() {
+        Targets::SingleFile
+    } else if meta.is_dir() {
+        Targets::Files
+    } else {
         return Err("read".into());
-    }
+    };
 
     if content {
         if query.is_empty() {
@@ -119,14 +157,14 @@ pub fn search_with_options(
                 truncated: false,
             });
         }
-        return search_contents(root, query, options, single_file, &cancelled);
+        return search_contents(root, query, options, targets, &cancelled);
     }
 
     let trimmed = query.trim();
     if trimmed.is_empty() {
-        list_files(root, single_file, &cancelled)
+        list_files(root, targets, &cancelled)
     } else {
-        search_filenames(root, trimmed, single_file, &cancelled)
+        search_filenames(root, trimmed, targets, &cancelled)
     }
 }
 
@@ -211,11 +249,16 @@ fn relative_path(root: &Path, path: &Path) -> Option<String> {
     }
 }
 
-fn file_path(root: &Path, entry: &DirEntry) -> Option<String> {
-    if entry.path_is_symlink() || !entry.file_type()?.is_file() {
+fn entry_path(root: &Path, entry: &DirEntry, targets: Targets) -> Option<String> {
+    let kind = entry.file_type()?;
+    if entry.path_is_symlink() || !(kind.is_file() || targets == Targets::Tree && kind.is_dir()) {
         return None;
     }
-    relative_path(root, entry.path())
+    let mut path = relative_path(root, entry.path())?;
+    if kind.is_dir() {
+        path.push('/');
+    }
+    Some(path)
 }
 
 fn file_hit(path: String) -> Hit {
@@ -227,14 +270,15 @@ fn file_hit(path: String) -> Hit {
     }
 }
 
-fn list_files(root: &Path, single_file: bool, cancelled: Cancel<'_>) -> Result<Results, String> {
-    collect_hits(root, single_file, cancelled, LIST_PROBE_ENTRIES, || {
+fn list_files(root: &Path, targets: Targets, cancelled: Cancel<'_>) -> Result<Results, String> {
+    collect_hits(root, targets, cancelled, LIST_PROBE_ENTRIES, || {
         |_, path, hits| hits.push(file_hit(path))
     })
 }
 
-fn parallel_files<F>(
+fn parallel_paths<F>(
     root: &Path,
+    targets: Targets,
     walker: &WalkBuilder,
     cancelled: Cancel<'_>,
     make_visit: impl Fn() -> F,
@@ -254,7 +298,7 @@ where
             let Ok(entry) = entry else {
                 return WalkState::Continue;
             };
-            let Some(path) = file_path(root, &entry) else {
+            let Some(path) = entry_path(root, &entry, targets) else {
                 return WalkState::Continue;
             };
             visit(entry.path(), path)
@@ -269,7 +313,7 @@ where
 fn search_filenames(
     root: &Path,
     query: &str,
-    single_file: bool,
+    targets: Targets,
     cancelled: Cancel<'_>,
 ) -> Result<Results, String> {
     let pattern = Pattern::parse(query, CaseMatching::Smart, Normalization::Smart);
@@ -292,12 +336,12 @@ fn search_filenames(
             WalkState::Continue
         }
     };
-    if single_file {
+    if targets == Targets::SingleFile {
         if let Some(name) = single_file_name(root) {
             make_visit()(root, name);
         }
     } else {
-        parallel_files(root, &build_walker(root), cancelled, make_visit)?;
+        parallel_paths(root, targets, &build_walker(root), cancelled, make_visit)?;
     }
     let ranked = best.into_inner().unwrap().into_sorted_vec();
     let truncated = ranked.len() > MAX_HITS;
@@ -314,7 +358,7 @@ fn search_filenames(
 // ignores sort_by_file_name, so its first 201 arrivals are NOT a stable set.
 fn collect_hits<F>(
     root: &Path,
-    single_file: bool,
+    targets: Targets,
     cancelled: Cancel<'_>,
     probe_entries: usize,
     make_visit: impl Fn() -> F,
@@ -324,7 +368,7 @@ where
 {
     let mut hits = Vec::new();
     let mut visit = make_visit();
-    if single_file {
+    if targets == Targets::SingleFile {
         if let Some(path) = single_file_name(root) {
             visit(root, path, &mut hits);
         }
@@ -340,7 +384,7 @@ where
                 let start = entry.path();
                 let remaining = MAX_HITS - hits.len();
                 let tail = Mutex::new(Vec::new());
-                parallel_files(root, &walker, cancelled, || {
+                parallel_paths(root, targets, &walker, cancelled, || {
                     let tail = &tail;
                     let mut visit = make_visit();
                     let mut local = Vec::new();
@@ -372,7 +416,7 @@ where
                 // Overflow: resume here only until we know the ordered prefix.
             }
             probed += 1;
-            if let Some(path) = file_path(root, &entry) {
+            if let Some(path) = entry_path(root, &entry, targets) {
                 visit(entry.path(), path, &mut hits);
                 if hits.len() > MAX_HITS {
                     break;
@@ -392,7 +436,7 @@ fn search_contents(
     root: &Path,
     query: &str,
     options: SearchOptions,
-    single_file: bool,
+    targets: Targets,
     cancelled: Cancel<'_>,
 ) -> Result<Results, String> {
     let pattern = if options.regex {
@@ -423,7 +467,7 @@ fn search_contents(
         .ok();
     let interrupted = AtomicBool::new(false);
     let check = || interrupted.load(Relaxed) || cancelled();
-    collect_hits(root, single_file, &check, CONTENT_PROBE_ENTRIES, || {
+    collect_hits(root, targets, &check, CONTENT_PROBE_ENTRIES, || {
         let mut searcher = SearcherBuilder::new()
             .binary_detection(BinaryDetection::quit(b'\x00'))
             .line_number(true)
@@ -581,6 +625,56 @@ mod tests {
     use std::sync::atomic::AtomicUsize;
 
     fn assert_serialize<T: Serialize>(_: &T) {}
+
+    #[test]
+    fn tree_matches_pierre_paths_but_finder_only_returns_files() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path();
+        fs::create_dir_all(root.join(".notes/文档/空目录")).unwrap();
+        fs::write(root.join(".notes/文档/Plan.md"), "todo").unwrap();
+        fs::write(root.join("p_l_a_n.md"), "unrelated").unwrap();
+
+        let results = search_tree(root, r" NOTES\文档 ", || false).unwrap();
+        assert_eq!(
+            results.hits,
+            vec![
+                file_hit(".notes/文档/".into()),
+                file_hit(".notes/文档/Plan.md".into()),
+                file_hit(".notes/文档/空目录/".into()),
+            ]
+        );
+        assert!(!results.truncated);
+        assert_eq!(
+            search_tree(root, "plan", || false).unwrap().hits,
+            vec![file_hit(".notes/文档/Plan.md".into())]
+        );
+        assert!(search_tree(root, "   ", || false).unwrap().hits.is_empty());
+        assert!(search_tree(&root.join("p_l_a_n.md"), "plan", || false).is_err());
+        assert_eq!(search(root, "plan", false, || false).unwrap().hits.len(), 2);
+        assert_eq!(search(root, "", false, || false).unwrap().hits.len(), 2);
+    }
+
+    #[test]
+    fn tree_supports_bounded_parallel_results_and_cancellation() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path();
+        for index in 0..=LIST_PROBE_ENTRIES {
+            fs::write(root.join(format!("item-{index:03}")), "").unwrap();
+        }
+        fs::create_dir_all(root.join("z/empty")).unwrap();
+        assert_eq!(
+            search_tree(root, "empty", || false).unwrap().hits,
+            vec![file_hit("z/empty/".into())]
+        );
+        let results = search_tree(root, "item", || false).unwrap();
+        assert_eq!(results.hits.len(), MAX_HITS);
+        assert!(results.truncated);
+        let caller = std::thread::current().id();
+        assert_eq!(
+            search_tree(root, "empty", || std::thread::current().id() != caller),
+            Err("cancelled".into())
+        );
+    }
 
     #[test]
     fn filename_empty_query_lists_sorted_and_truncates() {
@@ -888,6 +982,13 @@ mod tests {
         let files = search(&root, "", false, || false).unwrap();
         let file_paths: Vec<&str> = files.hits.iter().map(|h| h.path.as_str()).collect();
         assert_eq!(file_paths, vec![".gitignore", "kept.txt"]);
+
+        let tree = search_tree(&root, "/", || false).unwrap();
+        assert!(tree.hits.is_empty());
+        assert_eq!(
+            search_tree(&root, ".txt", || false).unwrap().hits,
+            vec![file_hit("kept.txt".into())]
+        );
 
         let contents = search(&root, "needle", true, || false).unwrap();
         let content_paths: Vec<&str> = contents.hits.iter().map(|h| h.path.as_str()).collect();

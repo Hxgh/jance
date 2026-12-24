@@ -20,7 +20,8 @@ pub struct WindowState {
     pub incoming: Mutex<VecDeque<Request>>,
     pub external: crate::workspace::ExternalFiles,
     workspaces: Mutex<HashMap<u64, Arc<Workspace>>>,
-    pub search: AtomicU64,
+    search: AtomicU64,
+    tree_search: AtomicU64,
 }
 
 impl Windows {
@@ -67,10 +68,19 @@ impl WindowState {
     pub fn close(&self, id: u64) {
         self.workspaces.lock().unwrap().remove(&id);
     }
+    // The tree filter stays mounted while the user searches in Finder.
+    pub fn search_ticket(&self, tree: bool) -> &AtomicU64 {
+        if tree {
+            &self.tree_search
+        } else {
+            &self.search
+        }
+    }
     pub fn reset(&self) {
         self.workspaces.lock().unwrap().clear();
         self.external.lock().unwrap().clear();
         self.search.fetch_add(1, Ordering::Relaxed);
+        self.tree_search.fetch_add(1, Ordering::Relaxed);
     }
 
     pub fn workspace_snapshot(&self) -> Vec<(u64, std::path::PathBuf, bool)> {
@@ -220,10 +230,17 @@ mod tests {
         a.add(id, ws);
         assert!(a.get(id).is_ok());
         assert!(b.get(id).is_err());
-        a.search.fetch_add(1, Ordering::Relaxed);
-        assert_eq!(b.search.load(Ordering::Relaxed), 0);
+        a.search_ticket(false).fetch_add(1, Ordering::Relaxed);
+        assert_eq!(b.search_ticket(false).load(Ordering::Relaxed), 0);
+        assert_eq!(a.search_ticket(true).load(Ordering::Relaxed), 0);
+        a.search_ticket(true).fetch_add(1, Ordering::Relaxed);
+        assert_eq!(a.search_ticket(false).load(Ordering::Relaxed), 1);
+        assert_eq!(b.search_ticket(true).load(Ordering::Relaxed), 0);
         a.close(id);
         assert!(a.get(id).is_err());
+        a.reset();
+        assert_eq!(a.search_ticket(false).load(Ordering::Relaxed), 2);
+        assert_eq!(a.search_ticket(true).load(Ordering::Relaxed), 2);
         windows.remove("main");
         assert!(!Arc::ptr_eq(&windows.get("main"), &a));
     }

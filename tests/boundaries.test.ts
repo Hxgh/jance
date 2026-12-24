@@ -2,15 +2,18 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import { existsSync, readdirSync, readFileSync } from "node:fs";
-import { join, relative } from "node:path";
+import { dirname, join, relative } from "node:path";
 import { fileURLToPath } from "node:url";
+import ts from "typescript";
 
 const root = fileURLToPath(new URL("../", import.meta.url));
 const manifest = JSON.parse(readFileSync(join(root, "third-party/t3code/upstream.json"), "utf8")) as {
   revision: string;
-  files: string[];
+  originals: Record<string, string>;
+  adapters: Record<string, string>;
   watch: string[];
 };
+const files = [...Object.keys(manifest.originals), ...Object.keys(manifest.adapters)];
 
 const SHIMS = new Set([
   "apps/web/src/main.tsx",
@@ -32,35 +35,17 @@ function walk(dir: string): string[] {
   return out;
 }
 
-function importsOf(path: string): string[] {
-  const source = readFileSync(join(root, path), "utf8");
-  return [...source.matchAll(/\b(?:import|export)\b[^"'`]*?\bfrom\s*["']([^"']+)["']|\bimport\s*\(\s*["']([^"']+)["']\s*\)/g)]
-    .map(match => match[1] ?? match[2]);
-}
-
-test("upstream manifest is valid, deduplicated, and all T3 auto-merged files stay isolated", () => {
+test("upstream manifest is valid, deduplicated, and all T3 auto-merged files exist", () => {
   assert.match(manifest.revision, /^[a-f0-9]{40}$/);
-  const overlap = manifest.files.filter(path => manifest.watch.includes(path));
-  assert.deepEqual(overlap, [], `Duplicate paths in files and watch: ${overlap.join(", ")}`);
-  assert.equal(new Set(manifest.files).size, manifest.files.length);
-  assert.equal(new Set(manifest.watch).size, manifest.watch.length);
-
-  for (const path of manifest.files) {
+  const all = [...files, ...manifest.watch];
+  assert.equal(new Set(all).size, all.length, "Duplicate upstream classification");
+  for (const path of files) {
     assert.ok(existsSync(join(root, path)), `Missing upstream file: ${path}`);
-    const source = readFileSync(join(root, path), "utf8");
-    assert.ok(!/["']~\/jance\//.test(source), `Upstream file must not reference ~/jance: ${path}`);
-    assert.ok(!/["']@tauri-apps\//.test(source), `Upstream file must not reference @tauri-apps: ${path}`);
-  }
-  for (const path of manifest.watch) {
-    if (!existsSync(join(root, path))) continue;
-    const source = readFileSync(join(root, path), "utf8");
-    assert.ok(!/["']~\/jance\//.test(source), `Watched T3 file must not reference ~/jance: ${path}`);
-    assert.ok(!/["']@tauri-apps\//.test(source), `Watched T3 file must not reference @tauri-apps: ${path}`);
   }
 });
 
 test("packages/shared/src and apps/web/src outside jance/ contain only tracked T3 files and shims", () => {
-  const tracked = new Set([...manifest.files, ...manifest.watch]);
+  const tracked = new Set([...files, ...manifest.watch]);
   const sharedUntracked = walk(join(root, "packages/shared/src")).filter(path => !tracked.has(path));
   assert.deepEqual(sharedUntracked, [], `Untracked files in packages/shared/src: ${sharedUntracked.join(", ")}`);
 
@@ -69,26 +54,7 @@ test("packages/shared/src and apps/web/src outside jance/ contain only tracked T
   assert.deepEqual(unowned, [], `Jance-authored files belong under apps/web/src/jance/: ${unowned.join(", ")}`);
 });
 
-test("T3 components/ and lib/ stay free of ~/jance and @tauri-apps; hooks/useTheme bridges only kit/settings", () => {
-  const leaks: string[] = [];
-  for (const dir of ["apps/web/src/components", "apps/web/src/lib"]) {
-    for (const path of walk(join(root, dir))) {
-      const source = readFileSync(join(root, path), "utf8");
-      if (/["']~\/jance\/|["']@tauri-apps\//.test(source)) leaks.push(path);
-    }
-  }
-  assert.deepEqual(leaks, [], `Upstream components/lib must not import Jance or Tauri: ${leaks.join(", ")}`);
-  for (const path of walk(join(root, "apps/web/src/hooks"))) {
-    for (const imp of importsOf(path)) {
-      assert.ok(!imp.startsWith("@tauri-apps/"), `Hook shim must not import @tauri-apps directly: ${path} -> ${imp}`);
-      if (imp.startsWith("~/jance/")) {
-        assert.equal(imp, "~/jance/kit/settings", `Hook shim may only bridge kit/settings: ${path} -> ${imp}`);
-      }
-    }
-  }
-});
-
-test("Jance business zone maintains flat 6-domain layout and strict acyclic layering", () => {
+test("Jance business zone maintains flat 6-domain layout", () => {
   const entries = readdirSync(join(root, "apps/web/src/jance"), { withFileTypes: true });
   for (const entry of entries) {
     assert.ok(entry.isDirectory() && JANCE_DOMAINS.has(entry.name),
@@ -98,32 +64,112 @@ test("Jance business zone maintains flat 6-domain layout and strict acyclic laye
   for (const path of walk(join(root, "apps/web/src/jance/styles"))) {
     assert.ok(path.endsWith(".css"), `Non-CSS file in styles/: ${path}`);
   }
+});
 
-  for (const path of walk(join(root, "apps/web/src/jance/kit"))) {
-    if (!/\.(?:ts|tsx)$/.test(path)) continue;
-    for (const imp of importsOf(path)) {
-      assert.ok(!imp.startsWith("~/") && !imp.startsWith("../"),
-        `tauri-kit file must stay host-agnostic (${path} -> ${imp})`);
-    }
+const web = "apps/web/src/";
+const jance = web + "jance/";
+const { config } = ts.readConfigFile(join(root, "tsconfig.json"), ts.sys.readFile);
+const { options } = ts.parseJsonConfigFileContent(config, ts.sys, root);
+const cache = ts.createModuleResolutionCache(root, name => ts.sys.useCaseSensitiveFileNames ? name : name.toLowerCase(), options);
+
+function importsOf(path: string, source: string) {
+  // Stylesheet imports are not part of the TypeScript syntax tree.
+  if (path.endsWith(".css")) {
+    return Array.from(source.matchAll(/@import\s+(?:url\(\s*)?["']?([^"')\s]+)/gi), m => m[1]);
   }
-
-  for (const path of walk(join(root, "apps/web/src/jance/core"))) {
-    if (!/\.(?:ts|tsx)$/.test(path)) continue;
-    for (const imp of importsOf(path)) {
-      assert.ok(!/^\.\.\/(?:shell|explorer|git|viewers)\//.test(imp) && !imp.startsWith("~/components/"),
-        `core/ must not depend on UI domains (${path} -> ${imp})`);
+  const names: string[] = [];
+  function visit(node: ts.Node) {
+    if (ts.isImportDeclaration(node) || ts.isExportDeclaration(node)) {
+      if (node.moduleSpecifier && ts.isStringLiteralLike(node.moduleSpecifier)) names.push(node.moduleSpecifier.text);
+    } else if (ts.isImportTypeNode(node) && ts.isLiteralTypeNode(node.argument) && ts.isStringLiteral(node.argument.literal)) {
+      names.push(node.argument.literal.text);
+    } else if (ts.isExternalModuleReference(node) && ts.isStringLiteral(node.expression)) {
+      names.push(node.expression.text);
+    } else if (ts.isCallExpression(node) && (node.expression.kind === ts.SyntaxKind.ImportKeyword ||
+      (ts.isIdentifier(node.expression) && node.expression.text === "require"))) {
+      const arg = node.arguments[0];
+      assert.ok(arg && ts.isStringLiteralLike(arg), `Cannot check computed module path in ${path}`);
+      names.push(arg.text);
     }
+    ts.forEachChild(node, visit);
   }
+  visit(ts.createSourceFile(path, source, ts.ScriptTarget.Latest));
+  return names;
+}
 
-  for (const domain of ["explorer", "git", "viewers"]) {
-    for (const path of walk(join(root, "apps/web/src/jance", domain))) {
-      if (!/\.(?:ts|tsx)$/.test(path)) continue;
-      for (const imp of importsOf(path)) {
-        assert.ok(!/^\.\.\/shell\//.test(imp),
-          `${domain}/ must not import shell/ (${path} -> ${imp})`);
+function resolveImport(path: string, name: string) {
+  const specifier = name.split("?")[0].replaceAll("\\", "/");
+  const resolved = ts.resolveModuleName(specifier, join(root, path), options, ts.sys, cache).resolvedModule;
+  if (resolved?.isExternalLibraryImport) return specifier;
+  if (resolved) return relative(root, resolved.resolvedFileName).replaceAll("\\", "/");
+  // Vite also accepts local styles/assets without TS declarations.
+  if (specifier.startsWith("~/")) return join(web, specifier.slice(2)).replaceAll("\\", "/");
+  if (specifier.startsWith(".")) return join(dirname(path), specifier).replaceAll("\\", "/");
+  if (specifier.startsWith("/")) return relative(root, join(root, specifier)).replaceAll("\\", "/");
+  return specifier;
+}
+
+function checkDependencies(sources: Iterable<[string, string]>) {
+  const edges = new Map<string, Set<string>>();
+  const domain = (path: string) => path.startsWith(jance) ? path.slice(jance.length).split("/")[0] : undefined;
+  for (const [path, source] of sources) {
+    const from = domain(path);
+    for (const name of importsOf(path, source)) {
+      const target = resolveImport(path, name);
+      const to = domain(target);
+      const edge = `${path} -> ${target}`;
+      assert.notEqual(target, web + "main.tsx", `Must not import the app entry: ${edge}`);
+      if (!from && path !== web + "main.tsx") {
+        const themeBridge = path === web + "hooks/useTheme.ts" && target === jance + "kit/settings.ts";
+        assert.ok((!to || themeBridge) && !target.startsWith("@tauri-apps/"), `Upstream must stay isolated: ${edge}`);
       }
+      if (from === "kit") {
+        const local = target.startsWith(web) || target.startsWith("packages/shared/src/");
+        assert.ok(!name.startsWith("~/") && !name.startsWith("../") && (!local || to === "kit"),
+          `tauri-kit must stay host-agnostic: ${edge}`);
+      }
+      if (from === "core") {
+        assert.ok((!to || to === "core" || to === "kit") && !target.startsWith(web + "components/"),
+          `core must not depend on UI: ${edge}`);
+      }
+      if (!from || !to || from === to) continue;
+      assert.notEqual(to, "shell", `Only the app entry can depend on shell: ${edge}`);
+      if (!edges.has(from)) edges.set(from, new Set());
+      edges.get(from)!.add(to);
     }
   }
+  // A domain cycle can involve different files on each edge, even if modules form a DAG.
+  function visit(domain: string, stack: string[]) {
+    const chain = [...stack, domain];
+    assert.ok(!stack.includes(domain), `Jance domain cycle: ${chain.join(" -> ")}`);
+    for (const next of edges.get(domain) ?? []) visit(next, chain);
+  }
+  for (const domain of edges.keys()) visit(domain, []);
+}
+
+test("resolved imports enforce upstream isolation, kit independence and the Jance domain DAG", () => {
+  const paths = [...walk(join(root, web)), ...walk(join(root, "packages/shared/src"))];
+  checkDependencies(paths.filter(path => /\.(?:[cm]?[jt]sx?|css)$/.test(path))
+    .map(path => [path, readFileSync(join(root, path), "utf8")]));
+});
+
+test("aliases, nested relative imports, type queries, side effects and re-exports cannot bypass layering", () => {
+  const reject = (path: string, source: string, reason: RegExp) =>
+    assert.throws(() => checkDependencies([[web + path, source]]), reason);
+  reject("components/files/test.ts", 'import "../../jance/core/tabs";', /Upstream must stay isolated/);
+  reject("components/test.css", '@import url(../jance/styles/git.css);', /Upstream must stay isolated/);
+  reject("lib/test.ts", 'type X = typeof import("@tauri-apps/api/core");', /Upstream must stay isolated/);
+  reject("hooks/useTheme.ts", 'export * from "../jance/kit/panel";', /Upstream must stay isolated/);
+  reject("jance/core/test.ts", 'export type { X } from "../../components/ui/button";', /core must not depend on UI/);
+  reject("jance/kit/test.ts", 'import "~/jance/core/tabs";', /host-agnostic/);
+  reject("jance/viewers/office/test.ts", 'import("../../shell/App");', /depend on shell/);
+  reject("jance/git/test.ts", 'import(`~/jance/shell/App`);', /depend on shell/);
+  reject("jance/git/test.ts", 'import "/apps/web/src/jance/shell/App.tsx?raw";', /depend on shell/);
+  reject("jance/git/test.ts", 'import(path);', /computed module/);
+  assert.throws(() => checkDependencies([
+    [jance + "explorer/test.ts", 'import type { X } from "~/jance/viewers/FileToolbar";'],
+    [jance + "viewers/test.ts", 'export * from "../explorer/OpenInPicker";'],
+  ]), /explorer -> viewers -> explorer/);
 });
 
 test("tauri-kit frontend and Rust foundations match their tracked SHA-256 manifests", () => {

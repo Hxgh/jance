@@ -1,5 +1,5 @@
 import { ChevronDown, ExternalLink, FolderOpen } from "lucide-react";
-import { hasSource } from "../viewers/filePreviewMode";
+import { hasSource } from "../core/fileKind";
 import { VisualStudioCode } from "~/components/Icons";
 import { Menu, MenuItem, MenuPopup, MenuTrigger } from "~/components/ui/menu";
 import { Tooltip } from "~/components/ui/tooltip";

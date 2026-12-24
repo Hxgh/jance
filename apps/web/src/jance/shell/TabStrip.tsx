@@ -2,7 +2,7 @@ import { useLayoutEffect, useRef, type Dispatch, type ReactNode } from "react";
 import { ContextMenu } from "@base-ui/react/context-menu";
 import { FileCode2, FileDiff, FileText, FileSpreadsheet, Presentation, Film, Music, Image, Workflow, Pin, X } from "lucide-react";
 import { Tooltip } from "~/components/ui/tooltip";
-import { previewKind } from "../viewers/filePreviewMode";
+import { previewKind } from "../core/fileKind";
 import { absolutePath, fileAction, newWindow, type Project } from "../core/bridge";
 import { basename, isExternal, other, type Action, type Group, type Tab } from "../core/tabs";
 import { useMessages, type Translate } from "../core/i18n";

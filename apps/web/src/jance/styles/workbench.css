@@ -81,29 +81,9 @@
 }
 .reader-host { position: relative; display: flex; flex: 1; min-height: 0; min-width: 0; overflow: hidden; }
 pre.plain.wrap { white-space: pre-wrap; overflow-wrap: anywhere; min-width: 0; }
-.json-stage, .image-stage, .mermaid-stage { position: relative; display: flex; flex: 1; min-width: 0; min-height: 0; overflow: hidden; }
+.mermaid-stage { position: relative; display: flex; flex: 1; min-width: 0; min-height: 0; overflow: hidden; }
 .json-view { padding: 12px 24px; font: 13px/1.6 var(--font-mono); }
-.viewer-float-tools, .image-hud, .mermaid-copy-btn {
-  position: absolute; z-index: 10; display: inline-flex; align-items: center; gap: 2px;
-  padding: 2px; border: 1px solid var(--border); border-radius: var(--control-radius);
-  background: var(--popover); color: var(--muted-foreground); font-size: 11px;
-  user-select: none; -webkit-user-select: none;
-}
-.viewer-float-tools { top: 10px; right: 14px; }
-.mermaid-copy-btn { right: 10px; bottom: 10px; width: 28px; height: 28px; justify-content: center; cursor: pointer; }
-.mermaid-copy-btn:hover { color: var(--foreground); }
-.image-hud { right: 14px; bottom: 12px; gap: 4px; padding: 2px 4px; }
-.image-dims { padding: 0 4px; font-family: var(--font-mono); font-variant-numeric: tabular-nums; }
-:is(.viewer-float-tools, .image-hud) > button {
-  display: inline-flex; align-items: center; justify-content: center; min-width: 24px; height: 24px;
-  padding: 0 5px; border: 0; border-radius: 4px; background: transparent; color: inherit; cursor: pointer;
-}
-:is(.viewer-float-tools, .image-hud) > button > svg, .mermaid-copy-btn > svg { width: 13px; height: 13px; }
-:is(.viewer-float-tools, .image-hud) > button:hover,
-:is(.viewer-float-tools, .image-hud) > button[aria-pressed="true"] {
-  background: var(--hover-strong); color: var(--foreground);
-}
-.image-stage.is-checkerboard {
+.scroll-view.is-checkerboard {
   background-color: light-dark(#f2f2f2, #1d1e20);
   background-image:
     linear-gradient(45deg, light-dark(#e3e3e3, #27282b) 25%, transparent 25%),

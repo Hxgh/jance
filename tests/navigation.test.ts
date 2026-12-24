@@ -1,10 +1,28 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 
-import { isDocumentKind, previewKind } from "../apps/web/src/jance/viewers/filePreviewMode.ts";
+import { isDocumentKind, previewKind } from "../apps/web/src/jance/core/fileKind.ts";
 import { directories } from "../apps/web/src/jance/core/updates.ts";
-import { fileBreadcrumbChildren, fileBreadcrumbParent, workspaceBreadcrumbs } from "../apps/web/src/jance/explorer/filePath.ts";
+import { fileBreadcrumbChildren, fileBreadcrumbParent, treeMatches, workspaceBreadcrumbs } from "../apps/web/src/jance/explorer/filePath.ts";
 import { looksLikePath } from "../apps/web/src/jance/core/tabs.ts";
+
+test("tree search includes loaded ignored paths, deduplicates and bounds results", () => {
+  const hits = ["src/nested/name.txt", "src/name/"].map(path => ({ path, text:"", line:null }));
+  const disk = { hits, truncated:false };
+  assert.deepEqual(treeMatches(["src/name/", "dist/name.txt"], disk), {
+    paths:["src/nested/name.txt", "src/name/", "dist/name.txt"], truncated:false,
+  });
+  const loaded = Array.from({ length:200 }, (_, i) => `name-${i}`);
+  assert.equal(treeMatches(loaded).truncated, false);
+  assert.equal(treeMatches(loaded, disk).paths.length, 200);
+  assert.equal(treeMatches(loaded, disk).truncated, true);
+  assert.equal(treeMatches([], { hits, truncated:true }).truncated, true);
+});
+
+test("a path changing kind during search cannot collide in the Pierre model", () => {
+  const hits = ["a/x", "b", "c/"].map(path => ({ path, text:"", line:null }));
+  assert.deepEqual(treeMatches(["a", "b/", "b/x/y", "c"], { hits, truncated:false }).paths, ["a/x","b","c/"]);
+});
 
 test("only project breadcrumbs become navigation targets", () => {
   const crumbs = workspaceBreadcrumbs("/Users/demo/project", "src/文 件.ts", false);

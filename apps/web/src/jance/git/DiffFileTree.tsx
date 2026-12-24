@@ -7,7 +7,8 @@ import { pierreTreeLabels, useMessages } from "../core/i18n";
 import { useRenderedAppearance } from "~/hooks/useTheme";
 import { T3_PIERRE_ICONS } from "~/pierre-icons";
 import { PIERRE_TREE_UNSAFE_CSS, pierreTreeStyle, titleClippedPierreTreeRow } from "~/pierre-tree-theme";
-import { buildDiffFileTreeRows, diffItemId } from "./diffFileTree.logic";
+import { buildDiffFileTreeRows, canOpenDiff, diffItemId } from "./diffFileTree.logic";
+import { groupChanges } from "./gitActions.logic";
 import { GitCommitDock, type GitActions } from "./GitCommitDock";
 
 const DIFF_TREE_UNSAFE_CSS = `${PIERRE_TREE_UNSAFE_CSS}
@@ -15,17 +16,11 @@ const DIFF_TREE_UNSAFE_CSS = `${PIERRE_TREE_UNSAFE_CSS}
     background-color: var(--background);
     box-shadow: 0 1px 0 color-mix(in srgb, currentColor 10%, transparent);
   }
-  [data-item-section="decoration"] {
-    font-family: var(--font-mono);
-    font-size: 10.5px;
-    font-variant-numeric: tabular-nums;
-    padding-left: 6px;
-  }
 `;
 
-export function PierreDiffFileTree({ changes, files, onSelect, onOpen, onDiff, onStage, onDiscard, blocked, headerTitle, headerActions }: {
-  changes:readonly Change[]; files?:readonly DiffFile[]; onSelect:(path:string, staged?:boolean) => void;
-  onOpen?:(path:string) => void; onDiff:(file:Change) => void;
+export function PierreDiffFileTree({ changes, onSelect, onOpen, onDiff, canDiff = canOpenDiff, onStage, onDiscard, blocked, headerTitle, headerActions }: {
+  changes:readonly Change[]; onSelect:(path:string, staged?:boolean) => void;
+  onOpen?:(path:string) => void; onDiff:(file:Change) => void; canDiff?:(file:Change) => boolean;
   onStage?:(file:Change) => void; onDiscard?:(file:Change) => void; blocked?:boolean;
   headerTitle?:string; headerActions?:ReactNode;
 }) {
@@ -33,37 +28,12 @@ export function PierreDiffFileTree({ changes, files, onSelect, onOpen, onDiff, o
   const appearance = useRenderedAppearance();
   const rows = useMemo(() => buildDiffFileTreeRows(changes), [changes]);
   const paths = rows.filter(row => row.change).map(row => row.path);
-  const statsByPath = useMemo(() => {
-    const map = new Map<string, { additions:number; deletions:number }>();
-    for (const file of files ?? []) {
-      if (file.error || !file.patch || (file.additions === 0 && file.deletions === 0)) continue;
-      const prev = map.get(file.path);
-      map.set(file.path, {
-        additions: (prev?.additions ?? 0) + file.additions,
-        deletions: (prev?.deletions ?? 0) + file.deletions,
-      });
-    }
-    return map;
-  }, [files]);
-  const statsRef = useRef(statsByPath);
-  statsRef.current = statsByPath;
   const select = useRef(onSelect);
   select.current = onSelect;
   const { model } = useFileTree({
     paths:[], initialExpansion:"open", density:"compact", stickyFolders:true, search:false,
     icons:T3_PIERRE_ICONS, unsafeCSS:DIFF_TREE_UNSAFE_CSS,
     composition:{ contextMenu:{ triggerMode:"right-click" } },
-    renderRowDecoration: ({ item }) => {
-      if (item.kind !== "file") return null;
-      const stat = statsRef.current.get(item.path);
-      if (!stat) return null;
-      const parts = [
-        ...(stat.additions > 0 ? [{ text: `+${stat.additions}`, color: "var(--diff-addition-foreground)" }] : []),
-        ...(stat.additions > 0 && stat.deletions > 0 ? [{ text: " " }] : []),
-        ...(stat.deletions > 0 ? [{ text: `−${stat.deletions}`, color: "var(--diff-deletion-foreground)" }] : []),
-      ];
-      return { text: parts.map(part => part.text).join(""), parts };
-    },
     onSelectionChange: selected => {
       const path = selected.at(-1);
       if (path && !path.endsWith("/")) select.current(path);
@@ -84,7 +54,7 @@ export function PierreDiffFileTree({ changes, files, onSelect, onOpen, onDiff, o
       path:change.path, status:change.status === "?" ? "untracked" as const : change.status === "A" ? "added" as const
         : change.status === "D" ? "deleted" as const : "modified" as const,
     }] : []));
-  }, [model, rows, statsByPath]);
+  }, [model, rows]);
 
   return <div className="file-browser-panel min-h-0 flex-1 flex flex-col" data-allow-contextmenu
     onContextMenu={event => event.preventDefault()}>
@@ -117,7 +87,7 @@ export function PierreDiffFileTree({ changes, files, onSelect, onOpen, onDiff, o
           left:Math.min(context.anchorRect.left, window.innerWidth - 210),
         }}>
           <button onClick={() => { context.close(); onSelect(item.path); }}>{t("review")}</button>
-          {files.filter(file => file.status !== "?" && file.status !== "U").map(file =>
+          {files.filter(canDiff).map(file =>
             <button key={String(file.staged)} onClick={() => { context.close(); onDiff(file); }}>
               {t("diff")}{files.length > 1 && " · " + t(file.staged ? "staged" : "unstaged")}
             </button>)}
@@ -146,24 +116,23 @@ function splitPath(path:string) {
 
 type GroupKey = "conflicts" | "staged" | "unstaged";
 
-export function GitReviewDrawer({ changes, files, actions, onSelect, onOpen, onDiff }: {
+export function GitReviewDrawer({ changes, files, actions, onSelect, onOpen, onDiff, onShowAll }: {
   changes:readonly Change[]; files:readonly DiffFile[]; actions:GitActions;
   onSelect:(path:string, staged?:boolean) => void;
-  onOpen:(path:string) => void; onDiff:(file:Change) => void;
+  onOpen:(path:string) => void; onDiff:(file:Change) => void; onShowAll:() => void;
 }) {
   const t = useMessages();
-  const { drawerMode, setDrawerMode, indexBlocked, perform, conflicts, staged, unstaged } = actions;
+  const { drawerMode, setDrawerMode, indexBlocked, perform } = actions;
+  const visible = useMemo(() => groupChanges(changes), [changes]);
+  const { conflicts, staged, unstaged } = visible;
+  const filtered = !changes.length && !!(actions.conflicts.length || actions.staged.length || actions.unstaged.length);
   const [closedGroups, setClosedGroups] = useState<ReadonlySet<GroupKey>>(() => new Set());
   const [menu, setMenu] = useState<{ file:Change; x:number; y:number }>();
-  const statsById = useMemo(() => {
-    const map = new Map<string, { additions:number; deletions:number }>();
-    for (const file of files) {
-      if (!file.error && file.patch && (file.additions > 0 || file.deletions > 0)) {
-        map.set(diffItemId(file), { additions:file.additions, deletions:file.deletions });
-      }
-    }
-    return map;
-  }, [files]);
+  const byId = useMemo(() => new Map(files.map(file => [diffItemId(file), file])), [files]);
+  const canDiff = (file:Change) => {
+    const details = byId.get(diffItemId(file));
+    return canOpenDiff(details?.status === file.status ? details : file);
+  };
 
   useEffect(() => {
     if (!menu) return;
@@ -214,7 +183,7 @@ export function GitReviewDrawer({ changes, files, actions, onSelect, onOpen, onD
       if (!(event.target instanceof HTMLTextAreaElement)) event.preventDefault();
     }}>
     {drawerMode === "tree" ? (
-      <PierreDiffFileTree changes={changes} files={files} onSelect={onSelect} onOpen={onOpen} onDiff={onDiff}
+      <PierreDiffFileTree changes={changes} onSelect={onSelect} onOpen={onOpen} onDiff={onDiff} canDiff={canDiff}
         onStage={file => void perform(file.staged ? "unstage" : "stage", [file])}
         onDiscard={canDiscard ? file => void perform("discard", [file]) : undefined}
         blocked={indexBlocked} headerTitle={t("changes")} headerActions={viewToggle} />
@@ -225,7 +194,7 @@ export function GitReviewDrawer({ changes, files, actions, onSelect, onOpen, onD
           <div className="git-toolbar-actions">{viewToggle}</div>
         </div>
         <div className="git-changes-scroll scroll-view">
-          {!changes.length ? <div className="message small">{t("clean")}</div> : groups.map(group => {
+          {!changes.length ? <div className="message small">{t(filtered ? "none" : "clean")}</div> : groups.map(group => {
             const folded = closedGroups.has(group.key);
             const BulkIcon = group.bulk?.icon;
             return <section key={group.key} className="git-group">
@@ -255,7 +224,7 @@ export function GitReviewDrawer({ changes, files, actions, onSelect, onOpen, onD
                 {group.items.map(file => {
                   const id = diffItemId(file);
                   const { name, dir } = splitPath(file.path);
-                  const stats = statsById.get(id);
+                  const stats = byId.get(id);
                   const rowAction = file.status !== "U" ? (file.staged ? "unstage" : "stage") : null;
                   const rowLabel = rowAction ? t(rowAction) : "";
                   const rowDiscardable = canDiscard && !file.staged && file.status !== "U";
@@ -275,7 +244,7 @@ export function GitReviewDrawer({ changes, files, actions, onSelect, onOpen, onD
                         <span className="git-change-name">{name}</span>
                         {dir && <span className="git-change-dir">{dir}</span>}
                       </span>
-                      {stats && <span className="git-change-stats stats">
+                      {stats && !stats.error && stats.patch && (stats.additions > 0 || stats.deletions > 0) && <span className="git-change-stats stats">
                         <span className="added">+{stats.additions}</span>{" "}
                         <span className="removed">−{stats.deletions}</span>
                       </span>}
@@ -304,12 +273,12 @@ export function GitReviewDrawer({ changes, files, actions, onSelect, onOpen, onD
         </div>
       </div>
     )}
-    <GitCommitDock actions={actions} />
-    {menu && <div className="context-menu git-list-menu" style={{ top:menu.y, left:menu.x }}>
+    <GitCommitDock actions={actions} visible={visible} onShowAll={onShowAll} />
+    {menu && changes.includes(menu.file) && <div className="context-menu git-list-menu" style={{ top:menu.y, left:menu.x }}>
       <button type="button" onClick={() => { setMenu(undefined); onSelect(menu.file.path, menu.file.staged); }}>
         {t("review")}
       </button>
-      {menu.file.status !== "?" && menu.file.status !== "U" &&
+      {canDiff(menu.file) &&
         <button type="button" onClick={() => { setMenu(undefined); onDiff(menu.file); }}>
           {t("diff")}
         </button>}

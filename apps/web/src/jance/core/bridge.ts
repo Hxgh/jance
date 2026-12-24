@@ -135,7 +135,9 @@ export type Results = {
 };
 export const search = (id: number, query: string, content: boolean, options?: SearchOptions) =>
   invoke<Results>("search_project", { id, query, content, options });
-export const stopSearch = () => invoke("stop_search");
+export const searchTree = (id: number, query: string) =>
+  invoke<Results>("search_project", { id, query, content:false, tree:true });
+export const stopSearch = (tree = false) => invoke("stop_search", { tree });
 export function canOpen(project: Project, path: string) {
   const extension = /[^/]+\.([^./]+)$/.exec(path)?.[1];
   return !!extension && project.openExtensions.includes(extension.toLowerCase());

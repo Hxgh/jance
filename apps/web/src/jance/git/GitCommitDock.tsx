@@ -6,7 +6,7 @@ import { absolutePath, gitAction, gitActionInfo, type ActionInfo, type Change, t
 import { discardDraft, getDraft } from "../core/drafts";
 import { errorMessage, useMessages } from "../core/i18n";
 import { matchShortcut, useShortcuts } from "../core/shortcuts";
-import { resolveGitQuickAction, type GitCommitPreference } from "./gitActions.logic";
+import { groupChanges, hidesCommitTargets, resolveGitQuickAction, type GitCommitPreference } from "./gitActions.logic";
 
 const drafts = new WeakMap<Project, string>();
 const prefKey = "jance.git.commitPreference";
@@ -42,9 +42,7 @@ export function useGitActions(project:Project | undefined, changes:Change[], err
     return () => { live = false; };
   }, [project, changes, enabled]);
 
-  const staged = useMemo(() => changes.filter(file => file.staged), [changes]);
-  const unstaged = useMemo(() => changes.filter(file => !file.staged && file.status !== "U"), [changes]);
-  const conflicts = useMemo(() => changes.filter(file => file.status === "U"), [changes]);
+  const { staged, unstaged, conflicts } = useMemo(() => groupChanges(changes), [changes]);
   const loadError = error || failure;
   const indexBlocked = !!loadError || conflicts.length > 0 || !!pending || !!info?.operation || !info;
   const quick = useMemo(() => resolveGitQuickAction({
@@ -154,17 +152,23 @@ function dockCopy(actions:GitActions, t:ReturnType<typeof useMessages>, shortcut
   return { hasChanges, upstream, primaryLabel, primaryTip, statusTone, statusText };
 }
 
-export function GitCommitDock({ actions }: { actions:GitActions }) {
+export function GitCommitDock({ actions, visible, onShowAll }: {
+  actions:GitActions; visible:ReturnType<typeof groupChanges>; onShowAll:() => void;
+}) {
   const t = useMessages();
   const shortcut = useShortcuts();
-  const { info, pending, indexBlocked, quick, staged, unstaged, message, draft,
-    preference, chooseCommitMode, inputRef, focusTicket, clearFocusCommit, perform, performPrimary } = actions;
+  const { info, pending, indexBlocked, quick, message, draft,
+    preference, chooseCommitMode, inputRef, focusTicket, clearFocusCommit, perform } = actions;
+  const { staged, unstaged } = visible;
+  const reveal = quick.kind === "commit" && hidesCommitTargets(actions, visible);
+  const performPrimary = reveal ? onShowAll : actions.performPrimary;
   useEffect(() => {
     if (!focusTicket || !quick.showTextarea) return;
     inputRef.current?.focus();
     clearFocusCommit();
   }, [focusTicket, quick.showTextarea, inputRef, clearFocusCommit]);
   const { hasChanges, upstream, primaryLabel, primaryTip, statusTone, statusText } = dockCopy(actions, t, shortcut);
+  const label = reveal ? t("all") : primaryLabel;
   const PrimaryIcon = quick.op === "push" ? ArrowUp : quick.op === "pull" ? ArrowDown : quick.op === "fetch" ? Download : null;
   return <div className="git-commit-dock">
     {quick.showTextarea && <textarea ref={inputRef} className="git-commit-input"
@@ -178,10 +182,10 @@ export function GitCommitDock({ actions }: { actions:GitActions }) {
         }
       }} />}
     <div className={"git-primary-split" + (quick.tone === "secondary" ? " is-secondary" : "")}>
-      <Tooltip label={primaryTip}>
-        <button type="button" className="git-primary-main" aria-label={primaryLabel}
-          disabled={!quick.enabled || !!pending} onClick={performPrimary}>
-          {PrimaryIcon && <PrimaryIcon />}<span>{primaryLabel}</span>
+      <Tooltip label={reveal ? label : primaryTip}>
+        <button type="button" className="git-primary-main" aria-label={label}
+          disabled={(!reveal && !quick.enabled) || !!pending} onClick={performPrimary}>
+          {PrimaryIcon && <PrimaryIcon />}<span>{label}</span>
         </button>
       </Tooltip>
       <Menu>
@@ -192,11 +196,11 @@ export function GitCommitDock({ actions }: { actions:GitActions }) {
         </Tooltip>
         <MenuPopup className="crumb-menu git-menu" align="end" side="top">
           {hasChanges && <>
-            <MenuItem disabled={!quick.canCommitAndPush} onClick={() => chooseCommitMode("commitPush")}>
+            <MenuItem disabled={reveal || !quick.canCommitAndPush} onClick={() => chooseCommitMode("commitPush")}>
               <ArrowUp /><span>{t(quick.willStageAll ? "stageCommitPush" : "commitAndPush")}</span>
               {preference === "commitPush" && <Check className="ml-auto" />}
             </MenuItem>
-            <MenuItem disabled={!quick.canCommit} onClick={() => chooseCommitMode("commit")}>
+            <MenuItem disabled={reveal || !quick.canCommit} onClick={() => chooseCommitMode("commit")}>
               <GitCommitHorizontal /><span>{t(quick.willStageAll ? "stageAndCommit" : "commitOnly")}</span>
               {preference === "commit" && <Check className="ml-auto" />}
             </MenuItem>

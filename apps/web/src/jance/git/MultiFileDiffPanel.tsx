@@ -16,7 +16,7 @@ import type { Comparison } from "../core/tabs";
 
 type Props = {
   projectId:number; scope?:Comparison;
-  files:readonly DiffFile[]; version:number; diffStyle:"unified" | "split"; wrap:boolean; whitespace:boolean;
+  files:readonly DiffFile[]; filtered:boolean; version:number; diffStyle:"unified" | "split"; wrap:boolean; whitespace:boolean;
   current:boolean; showScope:boolean; blocked:boolean; collapsed:ReadonlySet<string>; reveal?:{ id:string };
   toggle:(id:string) => void; onDiff:(file:Change) => void;
   onOpenFile?:(path:string) => void; onStage?:(file:DiffFile) => void; onDiscard?:(file:DiffFile) => void; onExitReview?:() => void;
@@ -26,7 +26,7 @@ type Props = {
 // original patch used by the single-file reader stay untouched.
 const mark = (line:string) => line.replaceAll(" ", "·").replaceAll("\t", "→\t");
 
-export function MultiFileDiffPanel({ projectId, scope, files, version, diffStyle, wrap, whitespace, current, showScope, blocked,
+export function MultiFileDiffPanel({ projectId, scope, files, filtered, version, diffStyle, wrap, whitespace, current, showScope, blocked,
   collapsed, reveal, toggle, onDiff, onOpenFile, onStage, onDiscard, onExitReview }:Props) {
   const t = useMessages();
   const themeType = useRenderedAppearance();
@@ -95,7 +95,7 @@ export function MultiFileDiffPanel({ projectId, scope, files, version, diffStyle
   const barLabels = `[data-indicators="bars"] [data-line][data-line-type="change-deletion"]::before { content: "" / ${JSON.stringify(t("removed"))}; }
 [data-indicators="bars"] [data-line][data-line-type="change-addition"]::before { content: "" / ${JSON.stringify(t("added"))}; }`;
   if (!items.length) return <div className="message">
-    <span>{t("clean")}</span>
+    <span>{t(filtered ? "none" : "clean")}</span>
     {onExitReview && <button type="button" className="open-folder" onClick={onExitReview}><FolderOpen />{t("browse")}</button>}
   </div>;
   return <PierrePool><StyledDiffCodeView viewerRef={viewer} items={items} className="multi-file-diff min-h-0 flex-1 overflow-auto"

@@ -1,8 +1,7 @@
+import { ContextMenu } from "@base-ui/react/context-menu";
 import DOMPurify from "dompurify";
-import { Check, Copy } from "lucide-react";
 import type { DiagramType } from "pele/lazy";
 import { use, useCallback, useEffect, useRef, useState } from "react";
-import { Tooltip } from "~/components/ui/tooltip";
 
 // Adapted from T3 Code's MermaidDiagram: share the loader across panes.
 type Pele = typeof import("pele/lazy");
@@ -126,7 +125,8 @@ export default function MermaidViewer({
     return <div role="alert" className={embedded ? "markdown-mermaid-error" : "message"}>{errorLabel}</div>;
   }
   const copySvg = async () => {
-    const svg = containerRef.current?.querySelector("svg");
+    // Pele appends SVG icons inside the zoom controls alongside the sanitized diagram.
+    const svg = containerRef.current?.querySelector(":scope > svg");
     if (!svg) return;
     try {
       await navigator.clipboard.writeText(svg.outerHTML);
@@ -135,16 +135,25 @@ export default function MermaidViewer({
       setCopied(false);
     }
   };
-  const label = copied && copiedLabel ? copiedLabel : copySvgLabel;
-  return <div className={embedded ? "mermaid-view is-embedded" : "mermaid-view mermaid-stage"}>
-    {embedded ? <div className="flex w-full justify-center" ref={mount} /> :
-      <div className="scroll-view">
-        <div className="flex min-h-full w-full items-start justify-center" ref={mount} />
-      </div>}
-    {label && <Tooltip label={label}>
-      <button className="mermaid-copy-btn" type="button" aria-label={label} onClick={copySvg}>
-        {copied ? <Check /> : <Copy />}
-      </button>
-    </Tooltip>}
-  </div>;
+  return <ContextMenu.Root disabled={!copySvgLabel}>
+    <ContextMenu.Trigger data-allow-contextmenu={copySvgLabel ? "" : undefined}
+      className={embedded ? "mermaid-view is-embedded" : "mermaid-view mermaid-stage"}>
+      {embedded ? <div className="flex w-full justify-center" ref={mount} /> :
+        <div className="scroll-view">
+          <div className="flex min-h-full w-full items-start justify-center" ref={mount} />
+        </div>}
+      {copied && copiedLabel && (
+        <span role="status" className="pointer-events-none absolute bottom-2 right-2 rounded bg-popover px-2 py-1 text-xs text-popover-foreground">
+          {copiedLabel}
+        </span>
+      )}
+    </ContextMenu.Trigger>
+    <ContextMenu.Portal>
+      <ContextMenu.Positioner className="z-[150]" collisionPadding={6}>
+        <ContextMenu.Popup className="context-menu tab-menu" finalFocus={false}>
+          <ContextMenu.Item render={<button />} onClick={copySvg}>{copySvgLabel}</ContextMenu.Item>
+        </ContextMenu.Popup>
+      </ContextMenu.Positioner>
+    </ContextMenu.Portal>
+  </ContextMenu.Root>;
 }

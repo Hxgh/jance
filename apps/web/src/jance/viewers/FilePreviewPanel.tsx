@@ -1,7 +1,7 @@
 import { Component, lazy, Suspense, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import type { CodeViewHandle } from "@pierre/diffs/react";
-import { X, ChevronLeft, ChevronRight, Grid2x2 } from "lucide-react";
-import { Tooltip } from "~/components/ui/tooltip";
+import { X, Check, ChevronLeft, ChevronRight } from "lucide-react";
+import { MenuItem } from "~/components/ui/menu";
 import { absolutePath, gitPatch, readFile, readImage, type Preview, type Project } from "../core/bridge";
 import { dismissSaveError, getDraft, openDraft, revertDraft, saveDraft, useDraft } from "../core/drafts";
 import { errorMessage, saveErrorMessage, useMessages } from "../core/i18n";
@@ -11,7 +11,8 @@ import { FileToolbar, type FileTools } from "./FileToolbar";
 import { matchShortcut } from "../core/shortcuts";
 import type { Comparison, Page } from "../core/tabs";
 import { affects } from "../core/updates";
-import { findCell, hasSource, isDocumentKind, previewKind, safeDiagram, type PreviewKind } from "./filePreviewMode";
+import { hasSource, isDocumentKind, previewKind, type PreviewKind } from "../core/fileKind";
+import { findCell, safeDiagram } from "./filePreviewMode";
 import { ExternalPreview } from "./ExternalPreview";
 
 const MediaPreview = lazy(() => import("./MediaPreview"));
@@ -117,6 +118,11 @@ function SourcePanel({ project, page, current, staged, scope, kind, navigate }: 
   const [offset, setOffset] = useState(() => position.pages.at(-1)!);
   const [refresh, setRefresh] = useState(0);
   const [source, setSource] = useState(page.source ?? kind === "json");
+  const [expandAll, setExpandAll] = useState<boolean>();
+  const [sortKeys, setSortKeys] = useState(false);
+  const [actual, setActual] = useState(false);
+  const [checker, setChecker] = useState(false);
+  const [imageSize, setImageSize] = useState<string>();
   const [wrap, setWrap] = useState(localStorage.getItem("wrap") === "1");
   const [zoom, setZoom] = useState(Number(localStorage.getItem("zoom")) || 100);
   const [prompt, setPrompt] = useState<"find" | "goLine">();
@@ -257,13 +263,34 @@ function SourcePanel({ project, page, current, staged, scope, kind, navigate }: 
   const zoomLabels = useMemo(() => ({ zoomIn: t("larger"), zoomOut: t("smaller"), reset: t("reset") }), [t]);
   const message = (text: string) => <div className="message">{text}</div>;
   const preview = (!error || draft?.dirty) && data && "text" in data ? data : undefined;
+  const rendered = preview && !preview.plain && !source && !editing && !!preview.text;
+  const jsonText = rendered && json ? preview.text : undefined;
+  const jsonData = useMemo<unknown>(() => {
+    if (!jsonText) return;
+    try { return JSON.parse(jsonText); } catch { return undefined; }
+  }, [jsonText]);
+  const toggleActual = () => setActual(value => !value);
+  const previewOptions = jsonData !== undefined ? <>
+    <MenuItem onClick={() => setExpandAll(value => !value)}>
+      {t(expandAll ? "collapseAll" : "expandAll")}
+    </MenuItem>
+    <MenuItem closeOnClick={false} onClick={() => setSortKeys(value => !value)}>
+      {t("sortKeys")}{sortKeys && <Check className="ml-auto" />}
+    </MenuItem>
+  </> : !error && imageSize && (data instanceof ArrayBuffer || (rendered && svg)) ? <>
+    <MenuItem onClick={toggleActual}>{t(actual ? "fitWindow" : "actualSize")}</MenuItem>
+    <MenuItem closeOnClick={false} onClick={() => setChecker(value => !value)}>
+      {t("checkerboard")}{checker && <Check className="ml-auto" />}
+    </MenuItem>
+    <MenuItem disabled>{imageSize} · {t(actual ? "actualSize" : "fitWindow")}</MenuItem>
+  </> : null;
   const encoding = disk && "encoding" in disk ? disk.encoding : draft?.encoding;
   const eol = disk && "eol" in disk ? disk.eol : draft?.eol;
   const legacyEncoding = encoding === "gb18030" || encoding === "euc-kr" ? encoding.toUpperCase() : undefined;
   const toolbar = <FileToolbar project={project} path={path} navigate={navigate}
     text={preview?.text} pageOnly={!!offset || !!preview?.nextOffset} command={command}
     editing={editable ? editing : undefined} dirty={draft?.dirty} saving={draft?.saving}
-    encoding={encoding} eol={eol}
+    encoding={encoding} eol={eol} previewOptions={previewOptions}
     source={preview && canToggle && !preview.plain && preview.text ? editing || source : undefined}
     wrap={preview && (editing || source || !canToggle || preview.plain) ? wrap : undefined} />;
   if (error && !draft?.dirty) return <>{toolbar}{staged === undefined
@@ -273,7 +300,8 @@ function SourcePanel({ project, page, current, staged, scope, kind, navigate }: 
 
   function render(value: Data) {
     if ("patch" in value) return <SingleDiffPanel projectId={id} path={path} viewerRef={diff} scope={scope} {...value} staged={!!staged} />;
-    if (value instanceof ArrayBuffer) return <PreviewImageContent fallback={fallback} name={path} data={value} />;
+    if (value instanceof ArrayBuffer || (rendered && svg)) return <PreviewImageContent fallback={fallback} name={path}
+      data={value instanceof ArrayBuffer ? value : value.text} checker={checker} actual={actual} toggleActual={toggleActual} setSize={setImageSize} />;
     if (editing && editable && draft) return <EditableSourceView ref={editor} draft={draft} page={page}
       wrap={wrap} finish={() => setEditing(false)} />;
     if (!value.text) return message(t("emptyFile"));
@@ -288,8 +316,7 @@ function SourcePanel({ project, page, current, staged, scope, kind, navigate }: 
       </div>
       <div className="scroll-view"><pre className={wrap ? "plain wrap" : "plain"}>{value.text}</pre></div>
     </>;
-    if (!source && svg) return <PreviewImageContent fallback={fallback} name={path} data={value.text} />;
-    if (!source && json) return <JsonPreview text={value.text} />;
+    if (!source && json) return jsonData === undefined ? fallback : <JsonPreview data={jsonData} expandAll={expandAll} sortKeys={sortKeys} />;
     if (!source && table) return <DelimitedTablePreview text={value.text} delimiter={kind === "csv" ? "," : "\t"} findRef={tableFind} findCell={findCell} />;
     if (!source && kind === "mermaid") return <MermaidViewer key={value.text} text={value.text} allowed={safeDiagram(value.text)}
       zoom zoomLabels={zoomLabels} errorLabel={t("diagramError")} copySvgLabel={t("copySvg")} copiedLabel={t("completed")} />;
@@ -348,44 +375,25 @@ function SourcePanel({ project, page, current, staged, scope, kind, navigate }: 
   </div></>;
 }
 
-function PreviewImageContent({ data, name, fallback }: { data: ArrayBuffer | string; name: string; fallback: ReactNode }) {
-  const t = useMessages();
+function PreviewImageContent({ data, name, fallback, actual, checker, toggleActual, setSize }: {
+  data: ArrayBuffer | string; name: string; fallback: ReactNode;
+  actual: boolean; checker: boolean; toggleActual:() => void; setSize:(size?:string) => void;
+}) {
   const [src, setSrc] = useState<string>();
   const [invalid, setInvalid] = useState(false);
-  const [actual, setActual] = useState(false);
-  const [checker, setChecker] = useState(false);
-  const [dims, setDims] = useState<{ w: number; h: number }>();
   useEffect(() => {
     const url = URL.createObjectURL(new Blob([data], { type: typeof data === "string" ? "image/svg+xml" : "" }));
     setSrc(url);
     setInvalid(false);
-    setDims(undefined);
-    return () => URL.revokeObjectURL(url);
-  }, [data]);
+    return () => { URL.revokeObjectURL(url); setSize(); };
+  }, [data, setSize]);
   if (invalid) return fallback;
-  return <div className={"image-stage" + (checker ? " is-checkerboard" : "")}>
-    <div className="scroll-view flex">
-      {src && <img src={src} alt={name}
-        onLoad={event => {
-          const { naturalWidth: w, naturalHeight: h } = event.currentTarget;
-          if (w && h) setDims({ w, h });
-        }}
-        onError={() => setInvalid(true)}
-        className={actual ? "m-auto max-w-none cursor-zoom-out" : "m-auto max-h-full max-w-full cursor-zoom-in"}
-        onClick={() => setActual(!actual)} />}
-    </div>
-    <div className="image-hud">
-      {dims && <span className="image-dims">{dims.w} × {dims.h}</span>}
-      <button type="button" onClick={() => setActual(!actual)}>
-        {t(actual ? "actualSize" : "fitWindow")}
-      </button>
-      <Tooltip label={t("checkerboard")}>
-        <button type="button" aria-label={t("checkerboard")} aria-pressed={checker}
-          onClick={() => setChecker(value => !value)}>
-          <Grid2x2 />
-        </button>
-      </Tooltip>
-    </div>
+  return <div className={"scroll-view flex" + (checker ? " is-checkerboard" : "")}>
+    {src && <img src={src} alt={name}
+      onLoad={({ currentTarget }) => setSize(`${currentTarget.naturalWidth} × ${currentTarget.naturalHeight}`)}
+      onError={() => setInvalid(true)}
+      className={actual ? "m-auto max-w-none cursor-zoom-out" : "m-auto max-h-full max-w-full cursor-zoom-in"}
+      onClick={toggleActual} />}
   </div>;
 }
 

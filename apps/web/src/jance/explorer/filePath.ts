@@ -1,4 +1,24 @@
 import { isExternal as isHostPath } from "../core/tabs.ts";
+import type { Results } from "../core/bridge";
+
+// Pierre also knows about loaded entries excluded by the project's ignore
+// rules. Keep those matches without passing conflicting file/directory paths
+// to resetPaths when a watcher and the disk search see different revisions.
+export function treeMatches(loaded: readonly string[], disk?: Results) {
+  const paths = new Set(disk?.hits.map(hit => hit.path));
+  const parents = new Set<string>();
+  for (const path of paths) {
+    for (let i = path.indexOf("/"); i >= 0; i = path.indexOf("/", i + 1)) parents.add(path.slice(0, i));
+  }
+  for (const path of loaded) {
+    if (parents.has(path)) continue;
+    let i = path.indexOf("/");
+    while (i >= 0 && !paths.has(path.slice(0, i))) i = path.indexOf("/", i + 1);
+    if (i < 0) paths.add(path);
+    if (paths.size > 200) break;
+  }
+  return { paths:[...paths].slice(0, 200), truncated: !!disk?.truncated || paths.size > 200 };
+}
 
 const isWindowsAbsolutePath = (path: string) => isHostPath(path) && !path.startsWith("/");
 type ProjectEntry = { path: string; kind: "file" | "directory" };

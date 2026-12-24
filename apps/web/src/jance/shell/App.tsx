@@ -1,6 +1,6 @@
 import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useReducer, useRef, useState } from "react";
 import { getCurrentWindow } from "@tauri-apps/api/window";
-import { AppWindow, Check, ChevronDown, Columns2, File, FilePlus2, Folder, FolderOpen, History, PanelLeft, PanelRight, PanelRightClose, Plus, Search, Settings2, TextCursorInput, X } from "lucide-react";
+import { AppWindow, Check, ChevronDown, Columns2, File, FilePlus2, Folder, FolderOpen, History, PanelLeft, PanelRight, PanelRightClose, Plus, Search, Settings2, TextCursorInput, TextSearch, X } from "lucide-react";
 import { Button } from "~/components/ui/button";
 import { Menu, MenuItem, MenuPopup, MenuTrigger } from "~/components/ui/menu";
 import { Tooltip } from "~/components/ui/tooltip";
@@ -546,6 +546,7 @@ function Workbench({ documents, project, incoming, open, submitPath, error, loca
           </Tooltip>
           <MenuPopup align="start" sideOffset={6} className="crumb-menu" finalFocus={false}>
             {project && <MenuItem onClick={() => setFinder("files")}><Search /><span>{t("quick")}</span><kbd className="ml-auto">{shortcut("quick")}</kbd></MenuItem>}
+            {folder && <MenuItem onClick={() => setFinder("content")}><TextSearch /><span>{t("search")}</span><kbd className="ml-auto">{shortcut("search")}</kbd></MenuItem>}
             <MenuItem onClick={() => open(true)}><FilePlus2 /><span>{t("openFile")}</span><kbd className="ml-auto">{shortcut("openFile")}</kbd></MenuItem>
             <MenuItem onClick={() => open()}><FolderOpen /><span>{t("open")}</span><kbd className="ml-auto">{shortcut("openFolder")}</kbd></MenuItem>
             <MenuItem onClick={() => setPathOpen(true)}><TextCursorInput /><span>{t("openPath")}</span></MenuItem>
@@ -592,7 +593,7 @@ function Workbench({ documents, project, incoming, open, submitPath, error, loca
       {folder && <FileExplorerPane open={sidebar} side={drawerSide} mode={tab?.kind === "review" ? "diff" : "files"} onWidthChange={syncDrawerWidth}>
         {tab?.kind === "review" ? <div className="file-explorer-content" ref={setTree} /> :
           <Suspense fallback={<div className="message small">{t("loading")}</div>}>
-            <FileBrowserPanel project={project} changes={changes} search={() => setFinder("content")}
+            <FileBrowserPanel project={project} changes={changes}
               onRenamePath={entry => {
                 renameDraftPaths(project, entry.oldPath, entry.newPath, entry.isDir);
                 dispatch({ type:"renamePath", ...entry });

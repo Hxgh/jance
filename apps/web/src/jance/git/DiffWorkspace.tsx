@@ -5,7 +5,7 @@ import { Check, ChevronDown, ChevronsDownUp, ChevronsUpDown, Columns2, Ellipsis,
 import { Menu, MenuItem, MenuPopup, MenuTrigger } from "~/components/ui/menu";
 import { Tooltip } from "~/components/ui/tooltip";
 import { GitReviewDrawer, PierreDiffFileTree } from "./DiffFileTree";
-import { diffItemId, diffStats } from "./diffFileTree.logic";
+import { diffItemId, diffStats, reviewChanges } from "./diffFileTree.logic";
 import { checkoutInfo, gitBatchPatches, history, openWorktree, switchBranch, type Change, type CheckoutInfo,
   type DiffFile, type DiffScope, type History, type Project } from "../core/bridge";
 import type { GitActions } from "./GitCommitDock";
@@ -13,8 +13,6 @@ import { basename, type Action, type Tab } from "../core/tabs";
 import { errorMessage, useMessages } from "../core/i18n";
 import { useShortcuts } from "../core/shortcuts";
 import type { Collection } from "../core/workspace";
-
-const isTestFile = (path: string) => /(^|\/)(?:test|tests|__tests__)(\/|$)|(?:\.test|\.spec)\.[^/]+$/i.test(path);
 
 const MultiFileDiffPanel = lazy(() => import("./MultiFileDiffPanel")
   .then(module => ({ default:module.MultiFileDiffPanel })));
@@ -132,7 +130,9 @@ export function DiffWorkspace({ project, collection, current, tab, changes, gitE
   const [space, setSpace] = usePreference("jance.diff.space", "0");
   const [hideTestFiles, setHideTestFiles] = useState(false);
   const rawFiles = result?.files ?? empty;
-  const files = useMemo(() => hideTestFiles ? rawFiles.filter(file => !isTestFile(file.path)) : rawFiles, [rawFiles, hideTestFiles]);
+  const files = useMemo(() => reviewChanges(rawFiles, scope, hideTestFiles), [rawFiles, scope, hideTestFiles]);
+  // Keep the status list usable even when the repository exceeds the batch patch limit.
+  const visibleChanges = useMemo(() => reviewChanges(changes, scope, hideTestFiles), [changes, scope, hideTestFiles]);
   const stats = diffStats(files);
   const comparison = typeof scope !== "string";
   useEffect(() => {
@@ -156,10 +156,10 @@ export function DiffWorkspace({ project, collection, current, tab, changes, gitE
     return next;
   });
   const select = (path:string, staged?:boolean) => {
-    const file = staged === undefined
-      ? files.find(item => item.path === path)
-      : files.find(item => item.path === path && item.staged === staged) ?? files.find(item => item.path === path);
+    const file = (comparison ? files : visibleChanges).find(item => item.path === path &&
+      (staged === undefined || item.staged === staged));
     if (!file) return;
+    if (result?.error) return file.status === "U" ? openFile(file.path) : openDiff(file);
     const id = diffItemId(file);
     if (collapsed.has(id)) toggle(id);
     setReveal({ id });
@@ -231,13 +231,15 @@ export function DiffWorkspace({ project, collection, current, tab, changes, gitE
     <header className="diff-panel-toolbar">{toolbar}</header>
     <div className="diff-panel-stream">
       {current && tree && createPortal(comparison
-        ? <PierreDiffFileTree changes={files} files={files} onSelect={select} onDiff={openDiff} />
-        : <GitReviewDrawer changes={changes} files={files} actions={actions}
+        ? <PierreDiffFileTree changes={files} onSelect={select} onDiff={openDiff} />
+        : <GitReviewDrawer changes={visibleChanges} files={files} actions={actions}
+            onShowAll={() => { choose("all"); setHideTestFiles(false); }}
             onSelect={select} onDiff={openDiff} onOpen={openFile} />, tree)}
       {error ? <div className="message">{errorMessage(t,error)}</div> : !result ? <div className="message">{t("loading")}</div> :
         <Suspense fallback={<div className="message">{t("loading")}</div>}>
         <MultiFileDiffPanel projectId={project.id} scope={comparison ? scope : undefined}
-          files={files} current={current} version={result.version} diffStyle={style === "split" ? "split" : "unified"}
+          files={files} filtered={comparison ? files.length < rawFiles.length : visibleChanges.length < changes.length}
+          current={current} version={result.version} diffStyle={style === "split" ? "split" : "unified"}
           showScope={scope === "all"} wrap={wrap === "1"} whitespace={space === "1"} blocked={actions.indexBlocked}
           collapsed={collapsed} toggle={toggle} reveal={reveal} onDiff={openDiff} onOpenFile={comparison ? undefined : openFile}
           onStage={comparison ? undefined : file => void actions.perform(file.staged ? "unstage" : "stage", [file])}

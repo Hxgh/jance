@@ -1,10 +1,10 @@
-import { useEffect, useState } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import { Braces, Check, Code, Copy, Ellipsis, Eye, Pencil, Play, RotateCcw, Save } from "lucide-react";
 import { Tooltip } from "~/components/ui/tooltip";
 import { FileBreadcrumbs } from "../explorer/FileBreadcrumbs";
 import { OpenInPicker } from "../explorer/OpenInPicker";
 import { Menu, MenuItem, MenuPopup, MenuTrigger } from "~/components/ui/menu";
-import { previewKind } from "./filePreviewMode";
+import { previewKind } from "../core/fileKind";
 import { absolutePath, fileAction, type FileVersion, type Project } from "../core/bridge";
 import { useMessages } from "../core/i18n";
 import { useShortcuts } from "../core/shortcuts";
@@ -31,10 +31,11 @@ function formatEol(eol?: FileVersion["eol"]) {
   return "";
 }
 
-export function FileToolbar({ project, path, navigate, text, pageOnly, source, wrap, command, editing, dirty, saving, encoding, eol }: FileTools & {
+export function FileToolbar({ project, path, navigate, text, pageOnly, source, wrap, command, editing, dirty, saving, encoding, eol, previewOptions }: FileTools & {
   editing?:boolean; dirty?:boolean; saving?:boolean;
   project:Project; path:string; text?:string; pageOnly?:boolean; source?:boolean; wrap?:boolean;
   encoding?:FileVersion["encoding"]; eol?:FileVersion["eol"];
+  previewOptions?:ReactNode;
   command?:(name:string) => void;
 }) {
   const t = useMessages();
@@ -87,6 +88,7 @@ export function FileToolbar({ project, path, navigate, text, pageOnly, source, w
           <MenuTrigger aria-label={t("view")}><Ellipsis /></MenuTrigger>
         </Tooltip>
         <MenuPopup className="crumb-menu" align="end" finalFocus={false}>
+          {previewOptions && <>{previewOptions}<div className="git-menu-separator" /></>}
           {readable && <>
             {(["find","goLine","larger","smaller","reset"] as const).map(name =>
               (name !== "goLine" || text !== undefined) && (name !== "find" || canFind) && <MenuItem key={name} onClick={() => run(name)}>

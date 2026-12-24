@@ -1,4 +1,18 @@
-import type { ActionInfo } from "../core/bridge.ts";
+import type { ActionInfo, Change } from "../core/bridge.ts";
+
+export function groupChanges(changes:readonly Change[]) {
+  return {
+    staged:changes.filter(file => file.staged && file.status !== "U"),
+    unstaged:changes.filter(file => !file.staged && file.status !== "U"),
+    conflicts:changes.filter(file => file.status === "U"),
+  };
+}
+
+// A commit always uses the entire index, or the entire working set if the
+// index is empty. The review filter can only remove rows from these groups.
+export function hidesCommitTargets(all:ReturnType<typeof groupChanges>, visible:ReturnType<typeof groupChanges>) {
+  return all.staged.length ? visible.staged.length < all.staged.length : visible.unstaged.length < all.unstaged.length;
+}
 
 export type GitCommitPreference = "commitPush" | "commit";
 export type GitQuickOp = "commit" | "commit_and_push" | "push" | "pull" | "fetch";

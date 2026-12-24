@@ -1,6 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { findCell, hasSource, previewKind, resolveMarkdownPath, safeDiagram, slugifyHeading } from "../apps/web/src/jance/viewers/filePreviewMode.ts";
+import { hasSource, previewKind } from "../apps/web/src/jance/core/fileKind.ts";
+import { findCell, resolveMarkdownPath, safeDiagram, slugifyHeading } from "../apps/web/src/jance/viewers/filePreviewMode.ts";
 import { filePreviewKind } from "../packages/shared/src/filePreview.ts";
 import { parseDelimitedPreview } from "../packages/shared/src/delimitedPreview.ts";
 

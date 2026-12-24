@@ -749,9 +749,9 @@ async fn git_history(window: WebviewWindow, id: u64) -> Result<git::History, Str
 }
 
 #[tauri::command]
-fn stop_search(window: WebviewWindow) {
+fn stop_search(window: WebviewWindow, tree: Option<bool>) {
     windows::state(&window)
-        .search
+        .search_ticket(tree.unwrap_or_default())
         .fetch_add(1, Ordering::Relaxed);
 }
 
@@ -762,15 +762,30 @@ async fn search_project(
     query: String,
     content: bool,
     options: Option<search::SearchOptions>,
+    tree: Option<bool>,
 ) -> Result<search::Results, String> {
-    let root = windows::workspace(&window, id)?.root(id)?;
+    let tree = tree.unwrap_or_default();
     let state = windows::state(&window);
-    let ticket = state.search.fetch_add(1, Ordering::Relaxed) + 1;
-    let options = options.unwrap_or_default();
+    let workspace = state.get(id)?;
+    let root = if tree {
+        workspace.directory(id)?
+    } else {
+        workspace.root(id)?
+    };
+    let ticket = state.search_ticket(tree).fetch_add(1, Ordering::Relaxed) + 1;
     tauri::async_runtime::spawn_blocking(move || {
-        search::search_with_options(&root, &query, content, options, || {
-            state.search.load(Ordering::Relaxed) != ticket
-        })
+        let cancelled = || state.search_ticket(tree).load(Ordering::Relaxed) != ticket;
+        if tree {
+            search::search_tree(&root, &query, cancelled)
+        } else {
+            search::search_with_options(
+                &root,
+                &query,
+                content,
+                options.unwrap_or_default(),
+                cancelled,
+            )
+        }
     })
     .await
     .map_err(|_| "read")?

@@ -1,4 +1,5 @@
 import { execFile, execFileSync, spawnSync } from "node:child_process";
+import { createHash } from "node:crypto";
 import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
@@ -6,8 +7,26 @@ import { fileURLToPath } from "node:url";
 import { promisify } from "node:util";
 
 const root = fileURLToPath(new URL("../", import.meta.url));
-const manifestPath = join(root, "third-party/t3code/upstream.json");
+const manifestPath = "third-party/t3code/upstream.json";
 const read = path => readFileSync(path, "utf8");
+const sha256 = contents => createHash("sha256").update(contents).digest("hex");
+
+function syncFiles({ originals, adapters, watch }) {
+  const files = [...Object.keys(originals), ...Object.keys(adapters)];
+  if (new Set([...files, ...watch]).size !== files.length + watch.length) {
+    throw new Error("T3 清单分类重叠");
+  }
+  for (const path of files) {
+    if (!/^(?:apps\/web\/src\/(?!jance\/)|packages\/shared\/src\/)[\w./-]+$/.test(path) ||
+        path.split("/").some(part => !part || part === "." || part === "..")) {
+      throw new Error("无效的 T3 同步路径: " + path);
+    }
+    if (Object.hasOwn(adapters, path) && !adapters[path]?.trim()) {
+      throw new Error("缺少 T3 适配说明: " + path);
+    }
+  }
+  return files;
+}
 
 export function merge(local, base, next) {
   if (base === next || local === next) return local;
@@ -51,12 +70,17 @@ export function createGitReader(repoDir) {
 }
 
 export function statusSummary(manifest, repoRoot = root) {
-  const missingFiles = manifest.files.filter(path => !existsSync(join(repoRoot, path)));
+  const files = syncFiles(manifest);
+  const missingFiles = files.filter(path => !existsSync(join(repoRoot, path)));
+  const changedOriginals = Object.keys(manifest.originals).filter(path =>
+    !missingFiles.includes(path) && sha256(readFileSync(join(repoRoot, path))) !== manifest.originals[path]);
   const localWatch = manifest.watch.filter(path => existsSync(join(repoRoot, path)));
   const upstreamOnlyWatch = manifest.watch.filter(path => !existsSync(join(repoRoot, path)));
   return {
     revision: manifest.revision,
-    files: manifest.files.length,
+    originals: Object.keys(manifest.originals).length,
+    adapters: Object.keys(manifest.adapters).length,
+    changedOriginals,
     watch: manifest.watch.length,
     localWatch: localWatch.length,
     upstreamOnlyWatch,
@@ -65,11 +89,24 @@ export function statusSummary(manifest, repoRoot = root) {
 }
 
 export async function sync(manifest, next, get, readLocal) {
+  const originals = { ...manifest.originals };
   const updates = new Map();
   const conflicts = [];
   const changed = [];
-  await Promise.all([...manifest.files, ...manifest.watch].map(async path => {
+  await Promise.all([...syncFiles(manifest), ...manifest.watch].map(async path => {
     const [base, incoming] = await Promise.all([get(manifest.revision, path), get(next, path)]);
+    if (Object.hasOwn(originals, path)) {
+      // Verify even when upstream has not changed. Never bless local edits as a new baseline.
+      if (sha256(base) !== originals[path] || readLocal(path) !== base) {
+        throw new Error("T3 原件与锁定基线不同: " + path);
+      }
+      if (base !== incoming) {
+        changed.push(path);
+        originals[path] = sha256(incoming);
+        updates.set(path, { local: base, contents: incoming });
+      }
+      return;
+    }
     if (base === incoming) return;
     changed.push(path);
     if (manifest.watch.includes(path)) {
@@ -81,7 +118,7 @@ export async function sync(manifest, next, get, readLocal) {
     if (contents === null) conflicts.push(path);
     else if (contents !== local) updates.set(path, { local, contents });
   }));
-  return { updates, conflicts, changed };
+  return { updates, conflicts, changed, manifest: { ...manifest, revision: next, originals } };
 }
 
 function parseArgs(argv) {
@@ -112,15 +149,21 @@ function parseArgs(argv) {
 }
 
 async function main() {
-  const manifest = JSON.parse(read(manifestPath));
+  const local = path => read(join(root, path));
+  const previous = local(manifestPath);
+  const manifest = JSON.parse(previous);
   const { check, status, from, ref } = parseArgs(process.argv.slice(2));
   if (status) {
     const info = statusSummary(manifest);
     console.log(`T3 Code 基线: ${info.revision}`);
-    console.log(`自动合并 files: ${info.files} 项（缺失 ${info.missingFiles.length} 项）`);
+    console.log(`原件 originals: ${info.originals} 项（SHA-256 不符 ${info.changedOriginals.length} 项）；三方合并 adapters: ${info.adapters} 项`);
     console.log(`观察列表 watch: ${info.watch} 项（本地适配 ${info.localWatch} 项，纯上游触发 ${info.upstreamOnlyWatch.length} 项）`);
     if (info.missingFiles.length) {
       console.error("缺失文件:", info.missingFiles.join(", "));
+      process.exitCode = 1;
+    }
+    if (info.changedOriginals.length) {
+      console.error("原件与锁定基线不同:", info.changedOriginals.join(", "));
       process.exitCode = 1;
     }
     return;
@@ -151,9 +194,10 @@ async function main() {
   }
   if (!/^[a-f0-9]{40}$/.test(target)) throw new Error("Invalid upstream revision");
   console.log(manifest.revision, "→", target);
-  const local = path => read(join(root, path));
-  const { changed, updates, conflicts } = await sync(manifest, target, get, local);
-  for (const path of changed.sort()) console.log(conflicts.includes(path) ? "REVIEW" : "MERGE", path);
+  const { changed, updates, conflicts, manifest: candidate } = await sync(manifest, target, get, local);
+  for (const path of changed.sort()) {
+    console.log(conflicts.includes(path) ? "REVIEW" : Object.hasOwn(manifest.originals, path) ? "UPDATE" : "MERGE", path);
+  }
   if (conflicts.length) {
     console.error("上游改动需要人工适配，本地文件和版本保持原样。");
     console.error(from
@@ -163,15 +207,12 @@ async function main() {
     return;
   }
   if (check || target === manifest.revision) {
-    console.log("已检查", manifest.files.length + manifest.watch.length, "个上游文件，未写入。");
+    console.log("已检查", syncFiles(manifest).length + manifest.watch.length, "个上游文件，未写入。");
     return;
   }
 
-  for (const [path, item] of updates) {
-    if (local(path) !== item.local) throw new Error("同步期间文件已更改 " + path);
-  }
-  try {
-    for (const [path, item] of updates) writeFileSync(join(root, path), item.contents);
+  // Boundary tests must check the new files against the new hashes in the same transaction.
+  applyUpdates(root, updates, previous, candidate, () => {
     for (const script of ["check:public", "test", "build"]) {
       if (process.env.npm_execpath) {
         execFileSync(process.execPath, [process.env.npm_execpath, "run", script], { cwd: root, stdio: "inherit" });
@@ -179,14 +220,26 @@ async function main() {
         execFileSync("pnpm", ["run", script], { cwd: root, stdio: "inherit" });
       }
     }
-    writeFileSync(manifestPath, JSON.stringify({ ...manifest, revision: target }, null, 2) + "\n");
+  });
+  console.log("已同步", updates.size, "个文件。");
+}
+
+export function applyUpdates(repoRoot, updates, previous, candidate, verify) {
+  const files = new Map(updates);
+  files.set(manifestPath, { local: previous, contents: JSON.stringify(candidate, null, 2) + "\n" });
+  const local = path => read(join(repoRoot, path));
+  for (const [path, item] of files) {
+    if (local(path) !== item.local) throw new Error("同步期间文件已更改 " + path);
+  }
+  try {
+    for (const [path, item] of files) writeFileSync(join(repoRoot, path), item.contents);
+    verify();
   } catch (error) {
-    for (const [path, item] of updates) {
-      if (local(path) === item.contents) writeFileSync(join(root, path), item.local);
+    for (const [path, item] of files) {
+      if (local(path) === item.contents) writeFileSync(join(repoRoot, path), item.local);
     }
     throw error;
   }
-  console.log("已同步", updates.size, "个文件。");
 }
 
 if (process.argv[1] === fileURLToPath(import.meta.url)) {

@@ -1,19 +1,20 @@
-import { useEffect, useLayoutEffect, useRef, useState, type Dispatch } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type Dispatch } from "react";
 import { ContextMenu } from "@base-ui/react/context-menu";
 import { all, directories, type Batch } from "../core/updates";
-import { hasSource } from "../viewers/filePreviewMode";
+import { hasSource } from "../core/fileKind";
 import { FileTree, useFileTree, useFileTreeSearch, useFileTreeSelector } from "@pierre/trees/react";
-import { canOpen, createDirectory, createFile, listDirectory, fileAction, renameEntry, type Change, type Project, type RenamedEntry } from "../core/bridge";
-import type { GitStatus } from "@pierre/trees";
+import { canOpen, createDirectory, createFile, listDirectory, fileAction, renameEntry, searchTree, stopSearch, type Change, type Project, type RenamedEntry, type Results } from "../core/bridge";
+import type { FileTreeOptions, GitStatus } from "@pierre/trees";
 import { errorMessage, pierreTreeLabels, type Translate } from "../core/i18n";
 import { rewritePath, type Action, type Group } from "../core/tabs";
+import { treeMatches } from "./filePath";
 
 import { T3_PIERRE_ICONS } from "~/pierre-icons";
 import { PIERRE_TREE_UNSAFE_CSS, pierreTreeStyle, titleClippedPierreTreeRow } from "~/pierre-tree-theme";
 import { useRenderedAppearance } from "~/hooks/useTheme";
-import { useShortcuts } from "../core/shortcuts";
+import { matchShortcut } from "../core/shortcuts";
 import { Tooltip } from "~/components/ui/tooltip";
-import { ChevronsDownUp, ChevronsUpDown, RefreshCw, Search, X } from "lucide-react";
+import { ChevronsDownUp, ChevronsUpDown, RefreshCw, X } from "lucide-react";
 
 const TREE_UNSAFE_CSS = `${PIERRE_TREE_UNSAFE_CSS}
   [data-file-tree-sticky-overlay-content="true"] {
@@ -45,13 +46,13 @@ const canManage = (path: string) => !!path && !path.split("/").some(part => part
 const report = (detail: unknown) => window.dispatchEvent(new CustomEvent("file-error", { detail }));
 type Creation = { directory: string; folder: boolean };
 type Props = {
-  search:() => void; project: Project; changes: Change[]; selected?: string; t: Translate; dispatch: Dispatch<Action>; otherGroup?: Group;
+  project: Project; changes: Change[]; selected?: string; t: Translate; dispatch: Dispatch<Action>; otherGroup?: Group;
   onRenamePath?: (entry: RenamedEntry) => void;
   onTrashPath?: (path: string, isDir: boolean) => Promise<boolean>;
 };
 
-export function FileBrowserPanel({ search, project, changes, selected, t, dispatch, otherGroup, onRenamePath, onTrashPath }: Props) {
-  const shortcut = useShortcuts();
+export function FileBrowserPanel({ project, changes, selected, t, dispatch, otherGroup, onRenamePath, onTrashPath }: Props) {
+  const input = useRef<HTMLInputElement>(null);
   const folders = useRef(new Set<string>());
   const expansion = useRef<AbortController | null>(null);
   async function load(path:string) {
@@ -64,11 +65,12 @@ export function FileBrowserPanel({ search, project, changes, selected, t, dispat
   const syncing = useRef(false);
   const renaming = useRef(false);
   const [creation, setCreation] = useState<Creation>();
+  const createdFolder = useRef<string | undefined>(undefined);
   const loaded = useRef(new Set<string>());
   function onOpenFile(path: string, mode: "preview" | "kept") {
     dispatch({ type: "open", path, preview: mode === "preview" });
   }
-  const { model } = useFileTree({
+  const options = {
     paths: [],
     density: "compact",
     stickyFolders: true,
@@ -84,19 +86,72 @@ export function FileBrowserPanel({ search, project, changes, selected, t, dispat
       onError: message => report(message.endsWith("already exists.") ? "alreadyExists" :
         message.startsWith("Name cannot") ? "invalidName" : "renameFailed"),
     },
-    onExpandedChange: (path, isExpanded) => {
-      const store = expandedSet(root);
-      if (isExpanded) store.add(path);
-      else store.delete(path);
-    },
     onSelectionChange: (selectedPaths) => {
       if (syncing.current || renaming.current) return;
       const selectedPath = selectedPaths.at(-1);
       if (selectedPath && !selectedPath.endsWith("/")) onOpenFile(selectedPath, "preview");
     },
     composition: { contextMenu: { triggerMode: "right-click" } },
+  } satisfies FileTreeOptions;
+  const { model } = useFileTree({
+    ...options,
+    onExpandedChange: (path, isExpanded) => {
+      const store = expandedSet(root);
+      if (isExpanded) store.add(path);
+      else store.delete(path);
+    },
   });
+  // Search hits are partial subtrees. Never mark their ancestors as fully
+  // loaded or persist temporary expansions in the lazy workspace tree.
+  const { model: results } = useFileTree({ ...options, initialExpansion:"open" });
   const treeSearch = useFileTreeSearch(model);
+  const [filter, setFilter] = useState("");
+  const query = treeSearch.value;
+  const displayed = query ? results : model;
+  const [response, setResponse] = useState<Results & { query: string; error?: unknown }>();
+  const current = query && response?.query === query ? response : undefined;
+  const { paths, truncated } = useMemo(() => treeMatches(treeSearch.matchingPaths, current),
+    [current, treeSearch.matchingPaths]);
+
+  function filterTree(value: string) {
+    setFilter(value);
+    model.setSearch(value.trim() ? value : null);
+    if (model.getSearchValue() !== query) setResponse(undefined);
+  }
+
+  useEffect(() => {
+    if (!query) return;
+    let timer: number, generation = 0, running = false;
+    function schedule() {
+      const request = ++generation;
+      clearTimeout(timer);
+      timer = window.setTimeout(async () => {
+        running = true;
+        try {
+          const result = await searchTree(id, query);
+          if (request === generation) setResponse({ ...result, query });
+        } catch (error) {
+          if (request === generation) setResponse({ query, error, hits:[], truncated:false });
+        } finally {
+          if (request === generation) running = false;
+        }
+      }, 120);
+    }
+    schedule();
+    const stop = updates.subscribe(schedule);
+    return () => {
+      stop();
+      generation++;
+      clearTimeout(timer);
+      if (running) void stopSearch(true);
+    };
+  }, [id, query, updates]);
+
+  useLayoutEffect(() => {
+    if (renaming.current) return;
+    results.resetPaths(paths);
+    results.setSearch(query || null);
+  }, [results, paths, query]);
   // Subscribe through Pierre's selector so the compact header updates without
   // re-rendering the whole tree for unrelated model mutations.
   const expanded = useFileTreeSelector(model, value => value.getExpandedPaths().length > 0);
@@ -139,6 +194,7 @@ export function FileBrowserPanel({ search, project, changes, selected, t, dispat
   async function handleRename(source: string, destination: string, folder: boolean) {
     // Pierre moves the selection synchronously immediately after onRename.
     renaming.current = syncing.current = true;
+    const tree = model.isSearchOpen() ? results : model;
     const directory = parentDir(source);
     const newName = destination.slice(destination.lastIndexOf("/") + 1);
     try {
@@ -149,12 +205,17 @@ export function FileBrowserPanel({ search, project, changes, selected, t, dispat
         report(err === "alreadyExists" || err === "invalidName" ? err : "renameFailed");
         const original = folder ? source + "/" : source;
         const optimistic = folder ? destination + "/" : destination;
-        if (model.getItem(optimistic) && !model.getItem(original)) model.move(optimistic, original);
+        if (tree.getItem(optimistic) && !tree.getItem(original)) tree.move(optimistic, original);
         await reload(directory);
-        if (model.getItem(original)) model.focusPath(original);
+        if (tree.getItem(original)) tree.focusPath(original);
         return;
       }
-      if (entry.isDir) updateFolders(entry.oldPath, entry.newPath);
+      if (entry.isDir) {
+        // An inline rename updates only the tree where it was initiated.
+        const from = entry.oldPath + "/", to = entry.newPath + "/";
+        if (tree === results && model.getItem(from) && !model.getItem(to)) model.move(from, to);
+        updateFolders(entry.oldPath, entry.newPath);
+      }
       onRenamePath?.(entry);
       await reload(directory);
     } finally {
@@ -164,17 +225,12 @@ export function FileBrowserPanel({ search, project, changes, selected, t, dispat
   }
 
   async function created(path: string, { directory, folder }: Creation) {
+    createdFolder.current = folder ? path + "/" : undefined;
     setCreation(undefined);
-    treeSearch.close();
+    filterTree("");
     await reload(directory);
-    const parent = directory && model.getItem(directory);
-    if (parent && "expand" in parent) parent.expand();
     updates.refresh();
     if (!folder) onOpenFile(path, "kept");
-    else if (model.getItem(path + "/")) {
-      model.focusPath(path + "/");
-      model.scrollToPath(path + "/");
-    }
   }
 
   function createActions(directory: string, close: () => void) {
@@ -187,7 +243,7 @@ export function FileBrowserPanel({ search, project, changes, selected, t, dispat
   useEffect(() => () => expansion.current?.abort(), []);
   async function toggleFolders() {
     expansion.current?.abort();
-    treeSearch.close();
+    filterTree("");
     if (expanded || expansion.current) {
       expansion.current = null;
       expandedSet(root).clear();
@@ -232,8 +288,10 @@ export function FileBrowserPanel({ search, project, changes, selected, t, dispat
   useEffect(() => {
     const values: Record<string, GitStatus> = { "?": "untracked", A: "added", D: "deleted", R: "renamed" };
     const status = new Map(changes.map(change => [change.path, values[change.status] ?? "modified"]));
-    model.setGitStatus(Array.from(status, ([path, status]) => ({path, status})));
-  }, [model, changes]);
+    const entries = Array.from(status, ([path, status]) => ({path, status}));
+    model.setGitStatus(entries);
+    results.setGitStatus(entries);
+  }, [model, results, changes]);
 
   useEffect(() => {
     const loader = model.loadOnExpand(async path => {
@@ -244,8 +302,10 @@ export function FileBrowserPanel({ search, project, changes, selected, t, dispat
   }, [model, id]);
 
   useEffect(() => {
-    model.setLabels(pierreTreeLabels(t));
-  }, [model, t]);
+    const labels = pierreTreeLabels(t);
+    model.setLabels(labels);
+    results.setLabels(labels);
+  }, [model, results, t]);
 
   useEffect(() => {
     const saved = [...expandedSet(root)].sort((a, b) => a.split("/").length - b.split("/").length);
@@ -299,6 +359,9 @@ export function FileBrowserPanel({ search, project, changes, selected, t, dispat
 
   useEffect(() => {
     // A search result may be below several directories that have never been expanded.
+    if (query || creation) return;
+    const target = createdFolder.current ?? selected;
+    createdFolder.current = undefined;
     let active = true;
     const reveal = () => {
       if (!active) return;
@@ -307,56 +370,75 @@ export function FileBrowserPanel({ search, project, changes, selected, t, dispat
         for (const path of model.getSelectedPaths()) {
           if (path !== selected) model.getItem(path)?.deselect();
         }
-        if (!selected) { active = false; return; }
-        for (let i = selected.indexOf("/"); i >= 0; i = selected.indexOf("/", i + 1)) {
-          const parent = model.getItem(selected.slice(0, i + 1));
+        if (!target) { active = false; return; }
+        for (let i = target.indexOf("/"); i >= 0 && i < target.length - 1; i = target.indexOf("/", i + 1)) {
+          const parent = model.getItem(target.slice(0, i + 1));
           if (!parent || !("expand" in parent)) return;
           if (!parent.isExpanded()) parent.expand();
         }
-        const item = model.getItem(selected);
+        const item = model.getItem(target);
         if (item) {
           active = false;
-          if (!item.isSelected()) item.select();
-          model.focusPath(selected);
-          model.scrollToPath(selected);
+          if (target === selected && !item.isSelected()) item.select();
+          model.focusPath(target);
+          model.scrollToPath(target);
         }
       } finally { syncing.current = false; }
     };
     const stop = model.subscribe(() => { if (active) queueMicrotask(reveal); });
     reveal();
     return () => { active = false; stop(); };
-  }, [model, selected]);
+  }, [model, selected, query, creation]);
 
-  return <div data-allow-contextmenu className="file-browser-panel min-h-0 flex-1 flex flex-col">
+  const message = query
+    ? paths.length ? null : !current ? t("loading") : current.error ? errorMessage(t, current.error) : t("none")
+    : error ? errorMessage(t, error) : empty ? t("empty") : null;
+  return <div data-allow-contextmenu className="file-browser-panel min-h-0 flex-1 flex flex-col"
+    onKeyDownCapture={event => {
+      const key = event.nativeEvent;
+      const target = key.composedPath()[0];
+      if (filter && key.key === "Escape" && !key.isComposing && key.keyCode !== 229 &&
+          (target === input.current || !(target instanceof HTMLInputElement)) &&
+          !document.querySelector('dialog[open], [role="menu"], .context-menu')) {
+        event.preventDefault();
+        event.stopPropagation();
+        filterTree("");
+        input.current?.focus();
+        return;
+      }
+      if (matchShortcut(event.nativeEvent, "reader") === "find") {
+        event.preventDefault();
+        input.current?.focus();
+        input.current?.select();
+      }
+    }}>
     {creation && <CreateDialog project={project} target={creation} t={t}
       close={() => setCreation(undefined)} created={path => void created(path, creation)} />}
     <div className="file-browser-toolbar" role="search">
       <Tooltip label={t("refresh")}>
         <button type="button" className="git-toolbar-button" aria-label={t("refresh")} onClick={updates.refresh}><RefreshCw /></button>
       </Tooltip>
-      <input aria-label={t("filter")} placeholder={t("filter")} value={treeSearch.value}
-        onFocus={() => { if (!treeSearch.isOpen) treeSearch.open(); }}
-        onChange={event => treeSearch.setValue(event.target.value)} />
-      {treeSearch.value && <Tooltip label={t("close")}>
-        <button type="button" className="git-toolbar-button" aria-label={t("close")} onClick={() => treeSearch.setValue(null)}><X /></button>
+      <input ref={input} aria-label={t("filter")} placeholder={t("filter")} value={filter}
+        onChange={event => filterTree(event.target.value)} />
+      {filter && <Tooltip label={t("clearSearch")}>
+        <button type="button" className="git-toolbar-button" aria-label={t("clearSearch")}
+          onClick={() => { filterTree(""); input.current?.focus(); }}><X /></button>
       </Tooltip>}
-      <Tooltip label={t("search") + " · " + shortcut("search")}>
-        <button type="button" className="git-toolbar-button" aria-label={t("search")} onClick={search}><Search /></button>
-      </Tooltip>
-      <Tooltip label={expandTitle}>
+      {!filter && <Tooltip label={expandTitle}>
         <button type="button" className="git-toolbar-button" aria-label={expandTitle} onClick={() => void toggleFolders()}>
           {expanded ? <ChevronsDownUp /> : <ChevronsUpDown />}
         </button>
-      </Tooltip>
-      <span className="sr-only" aria-live="polite">{treeSearch.matchingPaths.length}</span>
+      </Tooltip>}
+      <span className="sr-only" aria-live="polite">{paths.length}</span>
     </div>
     <ContextMenu.Root>
     <ContextMenu.Trigger className="min-h-0 flex-1 flex flex-col" onContextMenu={event => {
       if (event.nativeEvent.composedPath().some(node => node instanceof HTMLElement &&
         node.matches("[data-item-path], .context-menu, input"))) event.preventBaseUIHandler();
     }}>
-    {(error || empty) ? <div className="message">{error ? errorMessage(t, error) : t("empty")}</div> : null}
-    <FileTree model={model} aria-label={t("files")} className="min-h-0 flex-1 overflow-hidden"
+    {message && <div className="message">{message}</div>}
+    {truncated && <div className="count px-3 py-1">{t("capped")}</div>}
+    <FileTree key={query ? "results" : "files"} model={displayed} aria-label={t("files")} className="min-h-0 flex-1 overflow-hidden"
       onClickCapture={(event) => {
         if (
           event.defaultPrevented ||
@@ -370,7 +452,7 @@ export function FileBrowserPanel({ search, project, changes, selected, t, dispat
           return;
         }
         // Pierre emits no change for its sole selected row; read before the click to avoid double opens.
-        const selected = model.getSelectedPaths();
+        const selected = displayed.getSelectedPaths();
         const path = selected.length === 1 ? selected[0] : undefined;
         if (!path || path.endsWith("/")) return;
         const clickedSelectedRow = event.nativeEvent
@@ -382,7 +464,7 @@ export function FileBrowserPanel({ search, project, changes, selected, t, dispat
         if (!clickedSelectedRow) return;
         onOpenFile(path, event.detail >= 2 ? "kept" : "preview");
       }}
-      style={{ ...pierreTreeStyle(resolvedTheme), display: error || empty ? "none" : "block" }}
+      style={{ ...pierreTreeStyle(resolvedTheme), display: message ? "none" : "block" }}
       onPointerOver={titleClippedPierreTreeRow}
       renderContextMenu={(item, context) => {
         const isDir = item.kind === "directory";
@@ -410,7 +492,7 @@ export function FileBrowserPanel({ search, project, changes, selected, t, dispat
           {!isDir && canOpen(project, target) &&
             <button onClick={() => { context.close(); void fileAction(project, target, "open"); }}>{t("external")}</button>}
           <hr />
-          <button onClick={() => { context.close(); model.startRenaming(item.path); }}>{t("rename")}<kbd>F2</kbd></button>
+          <button onClick={() => { context.close(); displayed.startRenaming(item.path); }}>{t("rename")}<kbd>F2</kbd></button>
           <button className="context-menu-danger" onClick={() => {
             context.close();
             void onTrashPath?.(target, isDir).then(removed => { if (removed && isDir) updateFolders(target); });
