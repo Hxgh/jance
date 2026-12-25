@@ -161,3 +161,17 @@ export async function fileAction(project: Project, path: string, action: "path" 
     await navigator.clipboard.writeText(action === "relative" ? path : absolutePath(project, path));
   } catch (e) { window.dispatchEvent(new CustomEvent("file-error", { detail: e })); }
 }
+
+export type UpdateCheckResult =
+  | { status: "up_to_date"; current: string }
+  | {
+    status: "available";
+    version: string;
+    current: string;
+    notes: string;
+    pub_date: string | null;
+    asset_name: string;
+    release_url: string;
+  };
+export const checkForUpdates = () => invoke<UpdateCheckResult>("check_for_updates");
+export const openReleasePage = (url?: string) => invoke<void>("open_release_page", { url: url ?? null });

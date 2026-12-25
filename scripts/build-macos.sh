@@ -44,13 +44,15 @@ identity="-"
 notarize=0
 
 if [[ "$unsigned" -eq 1 ]]; then
-  suffix="-unsigned"
   identity="-"
 else
   identity="${APPLE_SIGN_ID:--}"
   if [[ "$identity" != "-" && -n "${APPLE_ID:-}" && -n "${APPLE_APP_PASSWORD:-}" && -n "${APPLE_TEAM_ID:-}" ]]; then
     notarize=1
   fi
+fi
+if [[ "$identity" == "-" ]]; then
+  suffix="-unsigned"
 fi
 
 export MACOSX_DEPLOYMENT_TARGET="${MACOSX_DEPLOYMENT_TARGET:-14.0}"
@@ -72,6 +74,12 @@ if ! grep -q '<string>public.folder</string>' "$plist"; then
     -append "$plist"
 fi
 plutil -lint "$plist" >/dev/null
+expected_id="$(plutil -extract identifier raw src-tauri/tauri.conf.json)"
+expected_min="$(plutil -extract bundle.macOS.minimumSystemVersion raw src-tauri/tauri.conf.json)"
+[[ "$(plutil -extract CFBundleIdentifier raw "$plist")" == "$expected_id" ]] || fail "Bundle identifier 不匹配。"
+[[ "$(plutil -extract CFBundleShortVersionString raw "$plist")" == "$bundle_version" ]] || fail "Bundle version 不匹配。"
+[[ "$(plutil -extract LSMinimumSystemVersion raw "$plist")" == "$expected_min" ]] || fail "LSMinimumSystemVersion 不匹配。"
+[[ -f "$app/Contents/Resources/licenses/jance/LICENSE" ]] || fail "缺少打包的 MIT LICENSE。"
 
 sign=(--force --deep --sign "$identity")
 if [[ "$identity" != "-" ]]; then

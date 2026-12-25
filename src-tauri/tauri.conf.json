@@ -27,6 +27,11 @@
   },
   "bundle": {
     "active": true,
+    "publisher": "Hxgh",
+    "copyright": "Copyright (c) 2026 Jance contributors",
+    "homepage": "https://github.com/Hxgh/jance",
+    "shortDescription": "Lightweight local file viewer and code review workbench",
+    "longDescription": "Lightweight cross-platform local file viewer and code review workbench built with Rust, Tauri v2, and React.",
     "category": "DeveloperTool",
     "macOS": {
       "minimumSystemVersion": "14.0"
@@ -130,6 +135,7 @@
       }
     ],
     "resources": {
+      "../LICENSE": "licenses/jance/LICENSE",
       "../third-party/t3code/LICENSE": "licenses/t3code/LICENSE",
       "src/kit/LICENSE": "licenses/tauri-kit/LICENSE"
     },

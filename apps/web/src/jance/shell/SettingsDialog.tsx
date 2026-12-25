@@ -3,7 +3,7 @@ import { ChevronDown, Info, Keyboard, SlidersHorizontal } from "lucide-react";
 import { setAppearance } from "~/hooks/useTheme";
 import { sections } from "../kit/panel";
 import type { ThemeMode } from "../kit/settings";
-import { getQuitOnLastWindow, setQuitOnLastWindow, getExternalFileOpenMode, setExternalFileOpenMode, type ExternalFileOpenMode } from "../core/bridge";
+import { checkForUpdates, openReleasePage, getQuitOnLastWindow, setQuitOnLastWindow, getExternalFileOpenMode, setExternalFileOpenMode, type ExternalFileOpenMode, type UpdateCheckResult } from "../core/bridge";
 import { setDrawerSide, useDrawerSide, type DrawerSide } from "../core/layout";
 import { useMessages } from "../core/i18n";
 import { ShortcutSettings } from "./ShortcutSettings";
@@ -17,14 +17,35 @@ export function SettingsDialog({ locale, theme, changeLocale, close }: {
   const t = useMessages();
   const drawerSide = useDrawerSide();
   const dialog = useRef<HTMLDialogElement>(null);
+  const mounted = useRef(true);
   const [mode, setMode] = useState<ExternalFileOpenMode>();
   const [quit, setQuit] = useState<boolean>();
   const [pending, setPending] = useState(false);
+  const [checkingUpdate, setCheckingUpdate] = useState(false);
+  const [updateResult, setUpdateResult] = useState<UpdateCheckResult | null>(null);
+  const [updateError, setUpdateError] = useState(false);
   const report = (detail: unknown) => window.dispatchEvent(new CustomEvent("file-error", { detail }));
   useEffect(() => {
+    mounted.current = true;
     void getExternalFileOpenMode().then(setMode, report);
     if (mac) void getQuitOnLastWindow().then(setQuit, report);
+    return () => { mounted.current = false; };
   }, []);
+  async function handleCheckUpdate() {
+    setCheckingUpdate(true);
+    setUpdateError(false);
+    try {
+      const result = await checkForUpdates();
+      if (mounted.current) setUpdateResult(result);
+    } catch {
+      if (mounted.current) {
+        setUpdateResult(null);
+        setUpdateError(true);
+      }
+    } finally {
+      if (mounted.current) setCheckingUpdate(false);
+    }
+  }
   useLayoutEffect(() => {
     const el = dialog.current!;
     el.showModal();
@@ -142,14 +163,47 @@ export function SettingsDialog({ locale, theme, changeLocale, close }: {
           <div className="kit-group">
             <div className="kit-row">
               <div>
-                <div>{t("name")}</div>
-                <p>Hxgh/jance</p>
+                <div className="flex items-center gap-2">
+                  <span>{t("name")}</span>
+                  <span className="kit-badge about-version">v{version}</span>
+                </div>
+                <p>
+                  {updateError
+                    ? t("updateFailed")
+                    : updateResult?.status === "up_to_date"
+                      ? t("upToDate")
+                      : "Hxgh/jance"}
+                </p>
               </div>
-              <span className="kit-badge about-version">v{version}</span>
+              <button type="button" className="kit-btn" disabled={checkingUpdate} onClick={() => void handleCheckUpdate()}>
+                {t(checkingUpdate ? "checkingUpdate" : "checkUpdate")}
+              </button>
             </div>
+            {updateResult?.status === "available" && <div className="kit-row">
+              <div>
+                <div className="flex items-center gap-2">
+                  <span>{t("updateAvailable")}</span>
+                  <span className="kit-badge">v{updateResult.version}</span>
+                </div>
+                {updateResult.notes && <p className="whitespace-pre-line">{updateResult.notes}</p>}
+              </div>
+              <button type="button" className="kit-btn primary" onClick={() => void openReleasePage(updateResult.release_url).catch(report)}>
+                {t("downloadUpdate")}
+              </button>
+            </div>}
+            {updateResult?.status !== "available" && <div className="kit-row">
+              <div>
+                <div>{t("releasesPage")}</div>
+                <p>github.com/Hxgh/jance</p>
+              </div>
+              <button type="button" className="kit-btn" onClick={() => void openReleasePage().catch(report)}>
+                {t("downloadUpdate")}
+              </button>
+            </div>}
             <div className="kit-row">
               <div>
                 <div>{t("license")}</div>
+                <p>Jance · © 2026 Jance contributors · MIT</p>
                 <p>T3 Code · © 2026 T3 Tools Inc. · MIT</p>
                 <p>tauri-kit · © 2026 Tauri Kit contributors · MIT</p>
                 <p>Pierre Diffs &amp; Trees · BetterOffice · PDF.js · Tauri · React</p>

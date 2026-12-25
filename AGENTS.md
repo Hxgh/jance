@@ -41,4 +41,4 @@
 - 仅隐私与防泄露扫描：`node scripts/check-public.mjs`
 - 上游与基座检查：`pnpm sync:t3:status` / `pnpm sync:t3 --check [--from <本地仓库>]` / `pnpm sync:t3` / `pnpm check:kit`
 - macOS 本地打包（可加 `--unsigned` / `--dmg` / `--skip-install`）：`bash scripts/build-macos.sh`
-- GitHub CI 与自动发版：`.github/workflows/ci.yml` 与 `.github/workflows/release.yml` 已完整内置门禁、macOS（Apple Silicon `.dmg` + `.app.tar.gz`）与 Windows（x64 NSIS + MSI）构建、`SHA256SUMS.txt`、`latest.json` 及 GitHub Release 发布；默认仅保留 `workflow_dispatch` 手动触发，取消文件顶部触发注释即可开启自动 CI 与 `v*` 标签自动发版。
+- GitHub CI 与自动发版：`.github/workflows/ci.yml` 在 `push main`、`pull_request` 自动执行双平台门禁与构建；`.github/workflows/release.yml` 采用 `meta → windows + macos → package → publish` 并行流程，推送 `v*` 标签自动校验四处版本号、生成 macOS 14+（Apple Silicon `.dmg` + `.app.tar.gz`）与 Windows 10/11（x64 NSIS + MSI）、`SHA256SUMS.txt`、`latest.json` 并发布（拒绝覆盖已有版本，预发布不设为 `latest`）；手动触发默认 `publish_release: false` 用于演练。应用内更新仅复用 `kit/updater.rs` 策略做用户主动检查与跳转 Release 页，不执行静默下载或替换。

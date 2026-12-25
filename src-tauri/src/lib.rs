@@ -4,6 +4,11 @@ mod filesystem;
 mod git;
 mod routing;
 mod search;
+mod update;
+#[allow(dead_code)]
+#[rustfmt::skip]
+#[path = "kit/updater.rs"]
+mod updater;
 mod watch;
 #[allow(dead_code)]
 #[rustfmt::skip]
@@ -1001,6 +1006,8 @@ pub fn run() {
         })
         .invoke_handler(tauri::generate_handler![
             sync_snap_button,
+            update::check_for_updates,
+            update::open_release_page,
             #[cfg(target_os = "macos")]
             get_quit_on_last_window,
             #[cfg(target_os = "macos")]

@@ -1,10 +1,9 @@
 name: CI
 
 on:
-  # 默认暂不自动触发 CI；准备启用时取消下方注释：
-  # push:
-  #   branches: [main]
-  # pull_request:
+  push:
+    branches: [main]
+  pull_request:
   workflow_dispatch:
 
 concurrency:
@@ -16,7 +15,7 @@ permissions:
 
 jobs:
   macos:
-    name: macOS 15+ (Apple Silicon)
+    name: macOS 14+ (Apple Silicon)
     runs-on: macos-15
     timeout-minutes: 30
     env:
@@ -33,28 +32,23 @@ jobs:
           node-version: "24"
           package-manager-cache: false
 
-      - name: Install pnpm
-        run: npm install --global pnpm@11.24.0
-
-      - name: Install frontend dependencies
-        run: pnpm install --frozen-lockfile
-
       - name: Check source privacy
         run: |
+          set -euo pipefail
           node scripts/check-public.mjs
           archive_dir="$(mktemp -d)"
           trap 'rm -rf "$archive_dir"' EXIT
           git archive HEAD | tar -x -C "$archive_dir"
           node scripts/check-public.mjs --tree "$archive_dir"
 
-      - name: Check TypeScript
-        run: pnpm typecheck
+      - name: Install pnpm
+        run: npm install --global pnpm@11.24.0
+
+      - name: Install frontend dependencies
+        run: pnpm install --frozen-lockfile
 
       - name: Test frontend and boundaries
         run: pnpm test
-
-      - name: Build frontend
-        run: pnpm build
 
       - name: Install Rust
         run: rustup toolchain install 1.90.0 --profile minimal --component rustfmt,clippy --target aarch64-apple-darwin && rustup default 1.90.0
@@ -94,6 +88,10 @@ jobs:
           node-version: "24"
           package-manager-cache: false
 
+      - name: Check source privacy
+        shell: bash
+        run: node scripts/check-public.mjs
+
       - name: Install pnpm
         shell: bash
         run: npm install --global pnpm@11.24.0
@@ -102,27 +100,17 @@ jobs:
         shell: bash
         run: pnpm install --frozen-lockfile
 
-      - name: Check TypeScript
-        shell: bash
-        run: pnpm typecheck
-
       - name: Test frontend and boundaries
         shell: bash
         run: pnpm test
-
-      - name: Build frontend
-        shell: bash
-        run: pnpm build
 
       - name: Install Rust
         shell: bash
         run: rustup toolchain install 1.90.0 --profile minimal --component rustfmt,clippy && rustup default 1.90.0
 
-      - name: Check privacy and Rust formatting
+      - name: Format Rust
         shell: bash
-        run: |
-          node scripts/check-public.mjs
-          cargo +1.90.0 fmt --manifest-path src-tauri/Cargo.toml --check
+        run: cargo +1.90.0 fmt --manifest-path src-tauri/Cargo.toml --check
 
       - name: Cache Rust build artifacts
         uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2

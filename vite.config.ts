@@ -30,9 +30,16 @@ function viewerAssets(): Plugin {
       });
       const office = ["docx", "xlsx", "pptx", "docx-i18n", "xlsx-i18n", "pptx-i18n",
         "docx-react", "xlsx-react", "pptx-react", "fonts", "fonts-cjk", "fonts-latin"];
-      for (const name of ["pdfjs-dist", "pele", "dompurify", ...office.map(n => "@betteroffice/" + n)]) {
+      const runtime = [
+        "pdfjs-dist", "pele", "dompurify",
+        "@pierre/diffs", "@pierre/trees", "@base-ui/react",
+        "react", "react-dom", "lucide-react", "react-markdown", "remark-gfm",
+        "react-json-tree", "clsx", "tailwind-merge", "class-variance-authority",
+        ...office.map(n => "@betteroffice/" + n),
+      ];
+      for (const name of runtime) {
         const path = name === "@betteroffice/fonts-latin" ? latin : join("node_modules", name);
-        for (const file of ["LICENSE", "LICENSES", "LICENSE-MPL", "NOTICE"]) {
+        for (const file of ["LICENSE", "LICENSE.md", "license", "LICENSES", "LICENSE-MPL", "NOTICE", "NOTICE.md"]) {
           if (existsSync(join(path, file))) cpSync(join(path, file), join(dir, "licenses", name, file), { recursive: true });
         }
       }

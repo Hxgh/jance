@@ -5,6 +5,7 @@ cd "$(dirname "$0")/.."
 node scripts/check-public.mjs
 if git rev-parse --is-inside-work-tree >/dev/null 2>&1; then
   git diff --check
+  git diff --cached --check
 fi
 pnpm test
 pnpm typecheck
