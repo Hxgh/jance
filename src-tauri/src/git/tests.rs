@@ -584,6 +584,7 @@ fn action_repo() -> tempfile::TempDir {
         ("user.email", "test@example.invalid"),
         ("commit.gpgSign", "false"),
         ("push.gpgSign", "false"),
+        ("core.autocrlf", "false"),
         ("core.hooksPath", ".git/hooks"),
     ] {
         run(root, &["config", "--local", name, value]);
