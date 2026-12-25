@@ -64,14 +64,34 @@ fn batches_directory_file_changes() {
     })
     .unwrap();
 
-    fs::write(root.join("a.txt"), "one").unwrap();
-    fs::write(nested.join("b.txt"), "two").unwrap();
+    let mut last = None;
+    for attempt in 0..3 {
+        let a = format!("a{attempt}.txt");
+        let b = format!("b{attempt}.txt");
+        let b_rel = format!("nested/{b}");
+        fs::write(root.join(&a), "one").unwrap();
+        fs::write(nested.join(&b), "two").unwrap();
 
-    let batch = rx.recv_timeout(Duration::from_secs(5)).unwrap();
-    assert!(!batch.git);
-    assert!(!batch.full);
-    assert!(batch.paths.contains("a.txt"), "{batch:?}");
-    assert!(batch.paths.contains("nested/b.txt"), "{batch:?}");
+        let deadline = Instant::now() + Duration::from_secs(5);
+        while let Some(wait) = deadline.checked_duration_since(Instant::now()) {
+            let Ok(batch) = rx.recv_timeout(wait) else {
+                break;
+            };
+            assert!(!batch.git, "{batch:?}");
+            if !batch.full && batch.paths.contains(&a) && batch.paths.contains(&b_rel) {
+                return;
+            }
+            let saw_current = batch.paths.contains(&a) || batch.paths.contains(&b_rel);
+            let should_retry = batch.full || saw_current;
+            last = Some(batch);
+            if should_retry {
+                // Virtualized macOS FSEvents runners can emit a transient MustScanSubDirs
+                // or root directory event right after attaching to a fresh tempdir.
+                break;
+            }
+        }
+    }
+    panic!("expected batched directory changes without full rescan, last={last:?}");
 }
 
 #[test]
