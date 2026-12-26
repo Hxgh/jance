@@ -81,6 +81,7 @@ export const newWindow = (id?: number, path?: string) => invoke("new_window", { 
   .catch(detail => window.dispatchEvent(new CustomEvent("file-error", { detail })));
 export const getExternalFileOpenMode = () => invoke<ExternalFileOpenMode>("get_external_file_open_mode");
 export const setExternalFileOpenMode = (mode: ExternalFileOpenMode) => invoke("set_external_file_open_mode", { mode });
+export const openDefaultAppsSettings = () => invoke<void>("open_default_apps_settings");
 
 export type DocumentInfo = { size: number; revision: string };
 export const inspectDocument = (id: number, path: string) => invoke<DocumentInfo>("inspect_document", { id, path });

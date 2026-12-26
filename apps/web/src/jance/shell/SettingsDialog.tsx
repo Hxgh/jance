@@ -3,13 +3,14 @@ import { ChevronDown, Info, Keyboard, SlidersHorizontal } from "lucide-react";
 import { setAppearance } from "~/hooks/useTheme";
 import { sections } from "../kit/panel";
 import type { ThemeMode } from "../kit/settings";
-import { checkForUpdates, openReleasePage, getQuitOnLastWindow, setQuitOnLastWindow, getExternalFileOpenMode, setExternalFileOpenMode, type ExternalFileOpenMode, type UpdateCheckResult } from "../core/bridge";
+import { checkForUpdates, openDefaultAppsSettings, openReleasePage, getQuitOnLastWindow, setQuitOnLastWindow, getExternalFileOpenMode, setExternalFileOpenMode, type ExternalFileOpenMode, type UpdateCheckResult } from "../core/bridge";
 import { setDrawerSide, useDrawerSide, type DrawerSide } from "../core/layout";
 import { useMessages } from "../core/i18n";
 import { ShortcutSettings } from "./ShortcutSettings";
 import { version } from "../../../../../package.json";
 
 const mac = /Mac/.test(navigator.platform);
+const win = /Win/.test(navigator.platform);
 
 export function SettingsDialog({ locale, theme, changeLocale, close }: {
   locale: string; theme: ThemeMode; changeLocale: (locale: string) => void; close: () => void;
@@ -137,6 +138,15 @@ export function SettingsDialog({ locale, theme, changeLocale, close }: {
                 <ChevronDown />
               </div>
             </div>
+            {win && <div className="kit-row">
+              <div>
+                <div>{t("defaultApps")}</div>
+                <p>{t("defaultAppsDesc")}</p>
+              </div>
+              <button type="button" className="kit-btn" onClick={() => void openDefaultAppsSettings().catch(report)}>
+                {t("openSystemSettings")}
+              </button>
+            </div>}
             {mac && <div className="kit-row">
               <div>
                 <div>{t("quitOnLastWindow")}</div>

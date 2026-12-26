@@ -1,7 +1,7 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
   "productName": "Jance",
-  "version": "0.6.1",
+  "version": "0.6.2",
   "identifier": "com.github.hxgh.jance",
   "build": {
     "beforeDevCommand": "pnpm dev",
@@ -36,104 +36,6 @@
     "macOS": {
       "minimumSystemVersion": "14.0"
     },
-    "fileAssociations": [
-      {
-        "name": "Text and markup",
-        "description": "Plain text and markup files",
-        "ext": ["txt", "log", "md", "markdown", "json", "yaml", "yml", "xml", "html", "htm", "csv", "tsv", "svg"],
-        "contentTypes": [
-          "public.plain-text",
-          "public.source-code",
-          "public.script",
-          "public.text",
-          "net.daringfireball.markdown",
-          "public.json",
-          "public.yaml",
-          "public.xml",
-          "public.html",
-          "public.comma-separated-values-text",
-          "public.svg-image"
-        ],
-        "role": "Viewer",
-        "rank": "Alternate"
-      },
-      {
-        "name": "Source code and config",
-        "description": "Source code and configuration files",
-        "ext": [
-          "ts", "tsx", "mts", "cts", "js", "jsx", "mjs", "cjs",
-          "css", "scss", "sass", "less", "vue", "svelte", "astro", "mdx",
-          "rs", "go", "py", "pyi", "java", "kt", "kts", "swift",
-          "c", "h", "cc", "cpp", "cxx", "hpp", "hxx", "cs",
-          "rb", "php", "lua", "dart", "scala", "zig", "ex", "exs", "m", "mm", "r", "pl",
-          "sh", "bash", "zsh", "fish", "ps1", "bat", "cmd",
-          "toml", "ini", "conf", "cfg", "env", "properties", "jsonc", "json5", "jsonl",
-          "sql", "graphql", "gql", "proto", "prisma", "tf", "tfvars", "hcl", "nix",
-          "cmake", "gradle", "dockerfile", "diff", "patch", "mmd", "mermaid"
-        ],
-        "role": "Viewer",
-        "rank": "Alternate"
-      },
-      {
-        "name": "PDF",
-        "description": "PDF document",
-        "ext": ["pdf"],
-        "contentTypes": ["com.adobe.pdf"],
-        "mimeType": "application/pdf",
-        "role": "Viewer",
-        "rank": "Alternate"
-      },
-      {
-        "name": "Word document",
-        "description": "Word document",
-        "ext": ["docx"],
-        "contentTypes": ["org.openxmlformats.wordprocessingml.document"],
-        "mimeType": "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
-        "role": "Viewer",
-        "rank": "Alternate"
-      },
-      {
-        "name": "Excel workbook",
-        "description": "Excel workbook",
-        "ext": ["xlsx"],
-        "contentTypes": ["org.openxmlformats.spreadsheetml.sheet"],
-        "mimeType": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
-        "role": "Viewer",
-        "rank": "Alternate"
-      },
-      {
-        "name": "PowerPoint presentation",
-        "description": "PowerPoint presentation",
-        "ext": ["pptx"],
-        "contentTypes": ["org.openxmlformats.presentationml.presentation"],
-        "mimeType": "application/vnd.openxmlformats-officedocument.presentationml.presentation",
-        "role": "Viewer",
-        "rank": "Alternate"
-      },
-      {
-        "name": "Audio",
-        "description": "Audio file",
-        "ext": ["mp3", "wav", "m4a", "aac", "flac", "ogg", "opus", "aiff"],
-        "contentTypes": ["public.mp3", "com.microsoft.waveform-audio", "public.mpeg-4-audio", "public.aac-audio", "org.xiph.flac", "public.aiff-audio"],
-        "role": "Viewer",
-        "rank": "Alternate"
-      },
-      {
-        "name": "Video",
-        "description": "Video file",
-        "ext": ["mp4", "mov", "webm", "m4v"],
-        "contentTypes": ["public.mpeg-4", "com.apple.quicktime-movie", "org.webmproject.webm", "com.apple.m4v-video"],
-        "role": "Viewer",
-        "rank": "Alternate"
-      },
-      {
-        "name": "Images",
-        "description": "Image file",
-        "ext": ["png", "jpg", "jpeg", "webp", "gif"],
-        "role": "Viewer",
-        "rank": "Alternate"
-      }
-    ],
     "resources": {
       "../LICENSE": "licenses/jance/LICENSE",
       "../third-party/t3code/LICENSE": "licenses/t3code/LICENSE",

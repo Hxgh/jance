@@ -33,7 +33,7 @@ macOS 关闭最后一个窗口后，简策仍在 Dock。点击图标或按 `⌘N
 从 [GitHub Releases](https://github.com/Hxgh/jance/releases/latest) 下载对应平台的安装包，并用同页 `SHA256SUMS.txt` 校验完整性（应用内「设置 → 关于与更新」支持手动检查新版本并跳转发布页，不后台轮询、不静默替换程序）：
 
 - **macOS 14+ (Apple Silicon)**：`*_macos-arm64*.dmg`（拖入「应用程序」）或 `*_macos-arm64*.app.tar.gz`。当前开源版本未配置 Apple 开发者证书公证（文件名含 `-unsigned`，仅 ad-hoc 签名），首次打开如被拦截，请在「系统设置 → 隐私与安全性」点击「仍要打开」，不要全局关闭 Gatekeeper。
-- **Windows 10/11 (x64)**：`*_x64-setup.exe`（NSIS，默认安装到当前用户目录，支持中英文）或 `*_x64_en-US.msi`（MSI 安装包）。当前未配置商业代码签名证书，如出现 SmartScreen 提示，核对哈希后选择「仍要运行」。
+- **Windows 10/11 (x64)**：`*_x64-setup.exe`（NSIS，默认安装到当前用户目录，支持中英文）或 `*_x64_en-US.msi`（MSI 安装包）。安装时仅将简策添加为可选打开方式，不更改默认应用；可在「设置 → 默认打开方式」中前往系统设置调整。当前未配置商业代码签名证书，如出现 SmartScreen 提示，核对哈希后选择「仍要运行」。
 
 ```sh
 # macOS

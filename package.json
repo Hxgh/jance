@@ -1,6 +1,6 @@
 {
   "name": "jance",
-  "version": "0.6.1",
+  "version": "0.6.2",
   "description": "Lightweight cross-platform local file viewer and code review workbench (Rust + Tauri v2 + React).",
   "license": "MIT",
   "homepage": "https://github.com/Hxgh/jance",

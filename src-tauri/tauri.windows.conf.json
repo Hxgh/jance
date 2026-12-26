@@ -16,7 +16,15 @@
   "bundle": {
     "windows": {
       "webviewInstallMode": { "type": "downloadBootstrapper", "silent": true },
-      "nsis": { "languages": ["SimpChinese", "English"], "installMode": "currentUser" }
+      "nsis": {
+        "languages": ["SimpChinese", "English"],
+        "installMode": "currentUser",
+        "template": "windows/nsis/installer.nsi"
+      },
+      "wix": {
+        "fragmentPaths": ["windows/wix/file-associations.wxs"],
+        "componentGroupRefs": ["JanceFileAssociations"]
+      }
     }
   }
 }

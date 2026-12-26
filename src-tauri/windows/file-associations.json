@@ -1,0 +1,90 @@
+{
+  "schemaVersion": 1,
+  "legacyVersion": "0.6.2",
+  "progIdPrefix": "Jance.Assoc.",
+  "capabilitiesKey": "Software\\Hxgh\\Jance\\Capabilities",
+  "legacyCompatKey": "Software\\Hxgh\\Jance\\LegacyCompat",
+  "appDescription": "Lightweight local file viewer and code review workbench",
+  "legacyGroups": [
+    {
+      "id": "g0",
+      "name": "Text and markup",
+      "description": "Plain text and markup files",
+      "ext": ["txt", "log", "md", "markdown", "json", "yaml", "yml", "xml", "html", "htm", "csv", "tsv", "svg"]
+    },
+    {
+      "id": "g1",
+      "name": "Source code and config",
+      "description": "Source code and configuration files",
+      "ext": [
+        "ts", "tsx", "mts", "cts", "js", "jsx", "mjs", "cjs",
+        "css", "scss", "sass", "less", "vue", "svelte", "astro", "mdx",
+        "rs", "go", "py", "pyi", "java", "kt", "kts", "swift",
+        "c", "h", "cc", "cpp", "cxx", "hpp", "hxx", "cs",
+        "rb", "php", "lua", "dart", "scala", "zig", "ex", "exs", "m", "mm", "r", "pl",
+        "sh", "bash", "zsh", "fish", "ps1", "bat", "cmd",
+        "toml", "ini", "conf", "cfg", "env", "properties", "jsonc", "json5", "jsonl",
+        "sql", "graphql", "gql", "proto", "prisma", "tf", "tfvars", "hcl", "nix",
+        "cmake", "gradle", "dockerfile", "diff", "patch", "mmd", "mermaid"
+      ]
+    },
+    {
+      "id": "g2",
+      "name": "PDF",
+      "description": "PDF document",
+      "ext": ["pdf"]
+    },
+    {
+      "id": "g3",
+      "name": "Word document",
+      "description": "Word document",
+      "ext": ["docx"]
+    },
+    {
+      "id": "g4",
+      "name": "Excel workbook",
+      "description": "Excel workbook",
+      "ext": ["xlsx"]
+    },
+    {
+      "id": "g5",
+      "name": "PowerPoint presentation",
+      "description": "PowerPoint presentation",
+      "ext": ["pptx"]
+    },
+    {
+      "id": "g6",
+      "name": "Audio",
+      "description": "Audio file",
+      "ext": ["mp3", "wav", "m4a", "aac", "flac", "ogg", "opus", "aiff"]
+    },
+    {
+      "id": "g7",
+      "name": "Video",
+      "description": "Video file",
+      "ext": ["mp4", "mov", "webm", "m4v"]
+    },
+    {
+      "id": "g8",
+      "name": "Images",
+      "description": "Image file",
+      "ext": ["png", "jpg", "jpeg", "webp", "gif"]
+    }
+  ],
+  "candidates": [
+    "txt", "log", "md", "markdown", "json", "yaml", "yml",
+    "xml", "html", "htm", "csv", "tsv", "svg",
+    "css", "scss", "sass", "less", "vue", "svelte", "astro", "mdx",
+    "rs", "go", "pyi", "java", "kt", "swift",
+    "c", "h", "cc", "cpp", "cxx", "hpp", "hxx", "cs",
+    "dart", "scala", "zig", "ex",
+    "toml", "ini", "conf", "cfg", "properties",
+    "jsonc", "json5", "jsonl", "sql", "graphql", "gql",
+    "proto", "prisma", "tf", "tfvars", "hcl", "nix",
+    "cmake", "diff", "patch", "mmd", "mermaid",
+    "pdf", "docx", "xlsx", "pptx",
+    "mp3", "wav", "m4a", "aac", "flac", "ogg", "opus", "aiff",
+    "mp4", "mov", "webm", "m4v",
+    "png", "jpg", "jpeg", "webp", "gif"
+  ]
+}

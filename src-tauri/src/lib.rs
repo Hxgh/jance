@@ -1,3 +1,4 @@
+mod default_apps;
 mod desktop;
 mod dock;
 mod filesystem;
@@ -1008,6 +1009,7 @@ pub fn run() {
             sync_snap_button,
             update::check_for_updates,
             update::open_release_page,
+            default_apps::open_default_apps_settings,
             #[cfg(target_os = "macos")]
             get_quit_on_last_window,
             #[cfg(target_os = "macos")]
