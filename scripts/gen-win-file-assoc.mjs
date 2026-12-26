@@ -579,10 +579,12 @@ function renderWix() {
     .map((ext) => {
       const desc = escapeXml(candidateDescription(ext));
       const progId = `${config.progIdPrefix}${ext}`;
+      // Use [INSTALLDIR]jance.exe instead of [#Path]: Path lives in MainProgram subfeatures while
+      // Tauri attaches componentGroupRefs to Feature External, so [#Path] fails ICE69.
       return `      <Component Id="JanceAssoc_${ext}" Guid="*" Win64="$(var.JanceWin64)">
         <RegistryValue Root="HKLM" Key="Software\\Classes\\${progId}" Type="string" Value="${desc}" />
-        <RegistryValue Root="HKLM" Key="Software\\Classes\\${progId}\\DefaultIcon" Type="string" Value="&quot;[#Path]&quot;,0" />
-        <RegistryValue Root="HKLM" Key="Software\\Classes\\${progId}\\shell\\open\\command" Type="string" Value="&quot;[#Path]&quot; &quot;%1&quot;" KeyPath="yes" />
+        <RegistryValue Root="HKLM" Key="Software\\Classes\\${progId}\\DefaultIcon" Type="string" Value="&quot;[INSTALLDIR]jance.exe&quot;,0" />
+        <RegistryValue Root="HKLM" Key="Software\\Classes\\${progId}\\shell\\open\\command" Type="string" Value="&quot;[INSTALLDIR]jance.exe&quot; &quot;%1&quot;" KeyPath="yes" />
         <RegistryValue Root="HKLM" Key="Software\\Classes\\.${ext}\\OpenWithProgids" Name="${progId}" Type="string" Value="" />
         <RegistryValue Root="HKLM" Key="${escapeXml(config.capabilitiesKey)}\\FileAssociations" Name=".${ext}" Type="string" Value="${progId}" />
       </Component>`;
@@ -603,7 +605,7 @@ function renderWix() {
       <Component Id="JanceAssocApp" Guid="*" Win64="$(var.JanceWin64)">
         <RegistryValue Root="HKLM" Key="${escapeXml(config.capabilitiesKey)}" Name="ApplicationName" Type="string" Value="Jance" />
         <RegistryValue Root="HKLM" Key="${escapeXml(config.capabilitiesKey)}" Name="ApplicationDescription" Type="string" Value="${escapeXml(config.appDescription)}" />
-        <RegistryValue Root="HKLM" Key="${escapeXml(config.capabilitiesKey)}" Name="ApplicationIcon" Type="string" Value="&quot;[#Path]&quot;,0" />
+        <RegistryValue Root="HKLM" Key="${escapeXml(config.capabilitiesKey)}" Name="ApplicationIcon" Type="string" Value="&quot;[INSTALLDIR]jance.exe&quot;,0" />
         <RegistryValue Root="HKLM" Key="Software\\RegisteredApplications" Name="Jance" Type="string" Value="${escapeXml(config.capabilitiesKey)}" KeyPath="yes" />
       </Component>
 ${components}

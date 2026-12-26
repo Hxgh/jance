@@ -12,580 +12,580 @@
       <Component Id="JanceAssocApp" Guid="*" Win64="$(var.JanceWin64)">
         <RegistryValue Root="HKLM" Key="Software\Hxgh\Jance\Capabilities" Name="ApplicationName" Type="string" Value="Jance" />
         <RegistryValue Root="HKLM" Key="Software\Hxgh\Jance\Capabilities" Name="ApplicationDescription" Type="string" Value="Lightweight local file viewer and code review workbench" />
-        <RegistryValue Root="HKLM" Key="Software\Hxgh\Jance\Capabilities" Name="ApplicationIcon" Type="string" Value="&quot;[#Path]&quot;,0" />
+        <RegistryValue Root="HKLM" Key="Software\Hxgh\Jance\Capabilities" Name="ApplicationIcon" Type="string" Value="&quot;[INSTALLDIR]jance.exe&quot;,0" />
         <RegistryValue Root="HKLM" Key="Software\RegisteredApplications" Name="Jance" Type="string" Value="Software\Hxgh\Jance\Capabilities" KeyPath="yes" />
       </Component>
       <Component Id="JanceAssoc_txt" Guid="*" Win64="$(var.JanceWin64)">
         <RegistryValue Root="HKLM" Key="Software\Classes\Jance.Assoc.txt" Type="string" Value="TXT file" />
-        <RegistryValue Root="HKLM" Key="Software\Classes\Jance.Assoc.txt\DefaultIcon" Type="string" Value="&quot;[#Path]&quot;,0" />
-        <RegistryValue Root="HKLM" Key="Software\Classes\Jance.Assoc.txt\shell\open\command" Type="string" Value="&quot;[#Path]&quot; &quot;%1&quot;" KeyPath="yes" />
+        <RegistryValue Root="HKLM" Key="Software\Classes\Jance.Assoc.txt\DefaultIcon" Type="string" Value="&quot;[INSTALLDIR]jance.exe&quot;,0" />
+        <RegistryValue Root="HKLM" Key="Software\Classes\Jance.Assoc.txt\shell\open\command" Type="string" Value="&quot;[INSTALLDIR]jance.exe&quot; &quot;%1&quot;" KeyPath="yes" />
         <RegistryValue Root="HKLM" Key="Software\Classes\.txt\OpenWithProgids" Name="Jance.Assoc.txt" Type="string" Value="" />
         <RegistryValue Root="HKLM" Key="Software\Hxgh\Jance\Capabilities\FileAssociations" Name=".txt" Type="string" Value="Jance.Assoc.txt" />
       </Component>
       <Component Id="JanceAssoc_log" Guid="*" Win64="$(var.JanceWin64)">
         <RegistryValue Root="HKLM" Key="Software\Classes\Jance.Assoc.log" Type="string" Value="LOG file" />
-        <RegistryValue Root="HKLM" Key="Software\Classes\Jance.Assoc.log\DefaultIcon" Type="string" Value="&quot;[#Path]&quot;,0" />
-        <RegistryValue Root="HKLM" Key="Software\Classes\Jance.Assoc.log\shell\open\command" Type="string" Value="&quot;[#Path]&quot; &quot;%1&quot;" KeyPath="yes" />
+        <RegistryValue Root="HKLM" Key="Software\Classes\Jance.Assoc.log\DefaultIcon" Type="string" Value="&quot;[INSTALLDIR]jance.exe&quot;,0" />
+        <RegistryValue Root="HKLM" Key="Software\Classes\Jance.Assoc.log\shell\open\command" Type="string" Value="&quot;[INSTALLDIR]jance.exe&quot; &quot;%1&quot;" KeyPath="yes" />
         <RegistryValue Root="HKLM" Key="Software\Classes\.log\OpenWithProgids" Name="Jance.Assoc.log" Type="string" Value="" />
         <RegistryValue Root="HKLM" Key="Software\Hxgh\Jance\Capabilities\FileAssociations" Name=".log" Type="string" Value="Jance.Assoc.log" />
       </Component>
       <Component Id="JanceAssoc_md" Guid="*" Win64="$(var.JanceWin64)">
         <RegistryValue Root="HKLM" Key="Software\Classes\Jance.Assoc.md" Type="string" Value="MD file" />
-        <RegistryValue Root="HKLM" Key="Software\Classes\Jance.Assoc.md\DefaultIcon" Type="string" Value="&quot;[#Path]&quot;,0" />
-        <RegistryValue Root="HKLM" Key="Software\Classes\Jance.Assoc.md\shell\open\command" Type="string" Value="&quot;[#Path]&quot; &quot;%1&quot;" KeyPath="yes" />
+        <RegistryValue Root="HKLM" Key="Software\Classes\Jance.Assoc.md\DefaultIcon" Type="string" Value="&quot;[INSTALLDIR]jance.exe&quot;,0" />
+        <RegistryValue Root="HKLM" Key="Software\Classes\Jance.Assoc.md\shell\open\command" Type="string" Value="&quot;[INSTALLDIR]jance.exe&quot; &quot;%1&quot;" KeyPath="yes" />
         <RegistryValue Root="HKLM" Key="Software\Classes\.md\OpenWithProgids" Name="Jance.Assoc.md" Type="string" Value="" />
         <RegistryValue Root="HKLM" Key="Software\Hxgh\Jance\Capabilities\FileAssociations" Name=".md" Type="string" Value="Jance.Assoc.md" />
       </Component>
       <Component Id="JanceAssoc_markdown" Guid="*" Win64="$(var.JanceWin64)">
         <RegistryValue Root="HKLM" Key="Software\Classes\Jance.Assoc.markdown" Type="string" Value="MARKDOWN file" />
-        <RegistryValue Root="HKLM" Key="Software\Classes\Jance.Assoc.markdown\DefaultIcon" Type="string" Value="&quot;[#Path]&quot;,0" />
-        <RegistryValue Root="HKLM" Key="Software\Classes\Jance.Assoc.markdown\shell\open\command" Type="string" Value="&quot;[#Path]&quot; &quot;%1&quot;" KeyPath="yes" />
+        <RegistryValue Root="HKLM" Key="Software\Classes\Jance.Assoc.markdown\DefaultIcon" Type="string" Value="&quot;[INSTALLDIR]jance.exe&quot;,0" />
+        <RegistryValue Root="HKLM" Key="Software\Classes\Jance.Assoc.markdown\shell\open\command" Type="string" Value="&quot;[INSTALLDIR]jance.exe&quot; &quot;%1&quot;" KeyPath="yes" />
         <RegistryValue Root="HKLM" Key="Software\Classes\.markdown\OpenWithProgids" Name="Jance.Assoc.markdown" Type="string" Value="" />
         <RegistryValue Root="HKLM" Key="Software\Hxgh\Jance\Capabilities\FileAssociations" Name=".markdown" Type="string" Value="Jance.Assoc.markdown" />
       </Component>
       <Component Id="JanceAssoc_json" Guid="*" Win64="$(var.JanceWin64)">
         <RegistryValue Root="HKLM" Key="Software\Classes\Jance.Assoc.json" Type="string" Value="JSON file" />
-        <RegistryValue Root="HKLM" Key="Software\Classes\Jance.Assoc.json\DefaultIcon" Type="string" Value="&quot;[#Path]&quot;,0" />
-        <RegistryValue Root="HKLM" Key="Software\Classes\Jance.Assoc.json\shell\open\command" Type="string" Value="&quot;[#Path]&quot; &quot;%1&quot;" KeyPath="yes" />
+        <RegistryValue Root="HKLM" Key="Software\Classes\Jance.Assoc.json\DefaultIcon" Type="string" Value="&quot;[INSTALLDIR]jance.exe&quot;,0" />
+        <RegistryValue Root="HKLM" Key="Software\Classes\Jance.Assoc.json\shell\open\command" Type="string" Value="&quot;[INSTALLDIR]jance.exe&quot; &quot;%1&quot;" KeyPath="yes" />
         <RegistryValue Root="HKLM" Key="Software\Classes\.json\OpenWithProgids" Name="Jance.Assoc.json" Type="string" Value="" />
         <RegistryValue Root="HKLM" Key="Software\Hxgh\Jance\Capabilities\FileAssociations" Name=".json" Type="string" Value="Jance.Assoc.json" />
       </Component>
       <Component Id="JanceAssoc_yaml" Guid="*" Win64="$(var.JanceWin64)">
         <RegistryValue Root="HKLM" Key="Software\Classes\Jance.Assoc.yaml" Type="string" Value="YAML file" />
-        <RegistryValue Root="HKLM" Key="Software\Classes\Jance.Assoc.yaml\DefaultIcon" Type="string" Value="&quot;[#Path]&quot;,0" />
-        <RegistryValue Root="HKLM" Key="Software\Classes\Jance.Assoc.yaml\shell\open\command" Type="string" Value="&quot;[#Path]&quot; &quot;%1&quot;" KeyPath="yes" />
+        <RegistryValue Root="HKLM" Key="Software\Classes\Jance.Assoc.yaml\DefaultIcon" Type="string" Value="&quot;[INSTALLDIR]jance.exe&quot;,0" />
+        <RegistryValue Root="HKLM" Key="Software\Classes\Jance.Assoc.yaml\shell\open\command" Type="string" Value="&quot;[INSTALLDIR]jance.exe&quot; &quot;%1&quot;" KeyPath="yes" />
         <RegistryValue Root="HKLM" Key="Software\Classes\.yaml\OpenWithProgids" Name="Jance.Assoc.yaml" Type="string" Value="" />
         <RegistryValue Root="HKLM" Key="Software\Hxgh\Jance\Capabilities\FileAssociations" Name=".yaml" Type="string" Value="Jance.Assoc.yaml" />
       </Component>
       <Component Id="JanceAssoc_yml" Guid="*" Win64="$(var.JanceWin64)">
         <RegistryValue Root="HKLM" Key="Software\Classes\Jance.Assoc.yml" Type="string" Value="YML file" />
-        <RegistryValue Root="HKLM" Key="Software\Classes\Jance.Assoc.yml\DefaultIcon" Type="string" Value="&quot;[#Path]&quot;,0" />
-        <RegistryValue Root="HKLM" Key="Software\Classes\Jance.Assoc.yml\shell\open\command" Type="string" Value="&quot;[#Path]&quot; &quot;%1&quot;" KeyPath="yes" />
+        <RegistryValue Root="HKLM" Key="Software\Classes\Jance.Assoc.yml\DefaultIcon" Type="string" Value="&quot;[INSTALLDIR]jance.exe&quot;,0" />
+        <RegistryValue Root="HKLM" Key="Software\Classes\Jance.Assoc.yml\shell\open\command" Type="string" Value="&quot;[INSTALLDIR]jance.exe&quot; &quot;%1&quot;" KeyPath="yes" />
         <RegistryValue Root="HKLM" Key="Software\Classes\.yml\OpenWithProgids" Name="Jance.Assoc.yml" Type="string" Value="" />
         <RegistryValue Root="HKLM" Key="Software\Hxgh\Jance\Capabilities\FileAssociations" Name=".yml" Type="string" Value="Jance.Assoc.yml" />
       </Component>
       <Component Id="JanceAssoc_xml" Guid="*" Win64="$(var.JanceWin64)">
         <RegistryValue Root="HKLM" Key="Software\Classes\Jance.Assoc.xml" Type="string" Value="XML file" />
-        <RegistryValue Root="HKLM" Key="Software\Classes\Jance.Assoc.xml\DefaultIcon" Type="string" Value="&quot;[#Path]&quot;,0" />
-        <RegistryValue Root="HKLM" Key="Software\Classes\Jance.Assoc.xml\shell\open\command" Type="string" Value="&quot;[#Path]&quot; &quot;%1&quot;" KeyPath="yes" />
+        <RegistryValue Root="HKLM" Key="Software\Classes\Jance.Assoc.xml\DefaultIcon" Type="string" Value="&quot;[INSTALLDIR]jance.exe&quot;,0" />
+        <RegistryValue Root="HKLM" Key="Software\Classes\Jance.Assoc.xml\shell\open\command" Type="string" Value="&quot;[INSTALLDIR]jance.exe&quot; &quot;%1&quot;" KeyPath="yes" />
         <RegistryValue Root="HKLM" Key="Software\Classes\.xml\OpenWithProgids" Name="Jance.Assoc.xml" Type="string" Value="" />
         <RegistryValue Root="HKLM" Key="Software\Hxgh\Jance\Capabilities\FileAssociations" Name=".xml" Type="string" Value="Jance.Assoc.xml" />
       </Component>
       <Component Id="JanceAssoc_html" Guid="*" Win64="$(var.JanceWin64)">
         <RegistryValue Root="HKLM" Key="Software\Classes\Jance.Assoc.html" Type="string" Value="HTML file" />
-        <RegistryValue Root="HKLM" Key="Software\Classes\Jance.Assoc.html\DefaultIcon" Type="string" Value="&quot;[#Path]&quot;,0" />
-        <RegistryValue Root="HKLM" Key="Software\Classes\Jance.Assoc.html\shell\open\command" Type="string" Value="&quot;[#Path]&quot; &quot;%1&quot;" KeyPath="yes" />
+        <RegistryValue Root="HKLM" Key="Software\Classes\Jance.Assoc.html\DefaultIcon" Type="string" Value="&quot;[INSTALLDIR]jance.exe&quot;,0" />
+        <RegistryValue Root="HKLM" Key="Software\Classes\Jance.Assoc.html\shell\open\command" Type="string" Value="&quot;[INSTALLDIR]jance.exe&quot; &quot;%1&quot;" KeyPath="yes" />
         <RegistryValue Root="HKLM" Key="Software\Classes\.html\OpenWithProgids" Name="Jance.Assoc.html" Type="string" Value="" />
         <RegistryValue Root="HKLM" Key="Software\Hxgh\Jance\Capabilities\FileAssociations" Name=".html" Type="string" Value="Jance.Assoc.html" />
       </Component>
       <Component Id="JanceAssoc_htm" Guid="*" Win64="$(var.JanceWin64)">
         <RegistryValue Root="HKLM" Key="Software\Classes\Jance.Assoc.htm" Type="string" Value="HTM file" />
-        <RegistryValue Root="HKLM" Key="Software\Classes\Jance.Assoc.htm\DefaultIcon" Type="string" Value="&quot;[#Path]&quot;,0" />
-        <RegistryValue Root="HKLM" Key="Software\Classes\Jance.Assoc.htm\shell\open\command" Type="string" Value="&quot;[#Path]&quot; &quot;%1&quot;" KeyPath="yes" />
+        <RegistryValue Root="HKLM" Key="Software\Classes\Jance.Assoc.htm\DefaultIcon" Type="string" Value="&quot;[INSTALLDIR]jance.exe&quot;,0" />
+        <RegistryValue Root="HKLM" Key="Software\Classes\Jance.Assoc.htm\shell\open\command" Type="string" Value="&quot;[INSTALLDIR]jance.exe&quot; &quot;%1&quot;" KeyPath="yes" />
         <RegistryValue Root="HKLM" Key="Software\Classes\.htm\OpenWithProgids" Name="Jance.Assoc.htm" Type="string" Value="" />
         <RegistryValue Root="HKLM" Key="Software\Hxgh\Jance\Capabilities\FileAssociations" Name=".htm" Type="string" Value="Jance.Assoc.htm" />
       </Component>
       <Component Id="JanceAssoc_csv" Guid="*" Win64="$(var.JanceWin64)">
         <RegistryValue Root="HKLM" Key="Software\Classes\Jance.Assoc.csv" Type="string" Value="CSV file" />
-        <RegistryValue Root="HKLM" Key="Software\Classes\Jance.Assoc.csv\DefaultIcon" Type="string" Value="&quot;[#Path]&quot;,0" />
-        <RegistryValue Root="HKLM" Key="Software\Classes\Jance.Assoc.csv\shell\open\command" Type="string" Value="&quot;[#Path]&quot; &quot;%1&quot;" KeyPath="yes" />
+        <RegistryValue Root="HKLM" Key="Software\Classes\Jance.Assoc.csv\DefaultIcon" Type="string" Value="&quot;[INSTALLDIR]jance.exe&quot;,0" />
+        <RegistryValue Root="HKLM" Key="Software\Classes\Jance.Assoc.csv\shell\open\command" Type="string" Value="&quot;[INSTALLDIR]jance.exe&quot; &quot;%1&quot;" KeyPath="yes" />
         <RegistryValue Root="HKLM" Key="Software\Classes\.csv\OpenWithProgids" Name="Jance.Assoc.csv" Type="string" Value="" />
         <RegistryValue Root="HKLM" Key="Software\Hxgh\Jance\Capabilities\FileAssociations" Name=".csv" Type="string" Value="Jance.Assoc.csv" />
       </Component>
       <Component Id="JanceAssoc_tsv" Guid="*" Win64="$(var.JanceWin64)">
         <RegistryValue Root="HKLM" Key="Software\Classes\Jance.Assoc.tsv" Type="string" Value="TSV file" />
-        <RegistryValue Root="HKLM" Key="Software\Classes\Jance.Assoc.tsv\DefaultIcon" Type="string" Value="&quot;[#Path]&quot;,0" />
-        <RegistryValue Root="HKLM" Key="Software\Classes\Jance.Assoc.tsv\shell\open\command" Type="string" Value="&quot;[#Path]&quot; &quot;%1&quot;" KeyPath="yes" />
+        <RegistryValue Root="HKLM" Key="Software\Classes\Jance.Assoc.tsv\DefaultIcon" Type="string" Value="&quot;[INSTALLDIR]jance.exe&quot;,0" />
+        <RegistryValue Root="HKLM" Key="Software\Classes\Jance.Assoc.tsv\shell\open\command" Type="string" Value="&quot;[INSTALLDIR]jance.exe&quot; &quot;%1&quot;" KeyPath="yes" />
         <RegistryValue Root="HKLM" Key="Software\Classes\.tsv\OpenWithProgids" Name="Jance.Assoc.tsv" Type="string" Value="" />
         <RegistryValue Root="HKLM" Key="Software\Hxgh\Jance\Capabilities\FileAssociations" Name=".tsv" Type="string" Value="Jance.Assoc.tsv" />
       </Component>
       <Component Id="JanceAssoc_svg" Guid="*" Win64="$(var.JanceWin64)">
         <RegistryValue Root="HKLM" Key="Software\Classes\Jance.Assoc.svg" Type="string" Value="SVG file" />
-        <RegistryValue Root="HKLM" Key="Software\Classes\Jance.Assoc.svg\DefaultIcon" Type="string" Value="&quot;[#Path]&quot;,0" />
-        <RegistryValue Root="HKLM" Key="Software\Classes\Jance.Assoc.svg\shell\open\command" Type="string" Value="&quot;[#Path]&quot; &quot;%1&quot;" KeyPath="yes" />
+        <RegistryValue Root="HKLM" Key="Software\Classes\Jance.Assoc.svg\DefaultIcon" Type="string" Value="&quot;[INSTALLDIR]jance.exe&quot;,0" />
+        <RegistryValue Root="HKLM" Key="Software\Classes\Jance.Assoc.svg\shell\open\command" Type="string" Value="&quot;[INSTALLDIR]jance.exe&quot; &quot;%1&quot;" KeyPath="yes" />
         <RegistryValue Root="HKLM" Key="Software\Classes\.svg\OpenWithProgids" Name="Jance.Assoc.svg" Type="string" Value="" />
         <RegistryValue Root="HKLM" Key="Software\Hxgh\Jance\Capabilities\FileAssociations" Name=".svg" Type="string" Value="Jance.Assoc.svg" />
       </Component>
       <Component Id="JanceAssoc_css" Guid="*" Win64="$(var.JanceWin64)">
         <RegistryValue Root="HKLM" Key="Software\Classes\Jance.Assoc.css" Type="string" Value="CSS file" />
-        <RegistryValue Root="HKLM" Key="Software\Classes\Jance.Assoc.css\DefaultIcon" Type="string" Value="&quot;[#Path]&quot;,0" />
-        <RegistryValue Root="HKLM" Key="Software\Classes\Jance.Assoc.css\shell\open\command" Type="string" Value="&quot;[#Path]&quot; &quot;%1&quot;" KeyPath="yes" />
+        <RegistryValue Root="HKLM" Key="Software\Classes\Jance.Assoc.css\DefaultIcon" Type="string" Value="&quot;[INSTALLDIR]jance.exe&quot;,0" />
+        <RegistryValue Root="HKLM" Key="Software\Classes\Jance.Assoc.css\shell\open\command" Type="string" Value="&quot;[INSTALLDIR]jance.exe&quot; &quot;%1&quot;" KeyPath="yes" />
         <RegistryValue Root="HKLM" Key="Software\Classes\.css\OpenWithProgids" Name="Jance.Assoc.css" Type="string" Value="" />
         <RegistryValue Root="HKLM" Key="Software\Hxgh\Jance\Capabilities\FileAssociations" Name=".css" Type="string" Value="Jance.Assoc.css" />
       </Component>
       <Component Id="JanceAssoc_scss" Guid="*" Win64="$(var.JanceWin64)">
         <RegistryValue Root="HKLM" Key="Software\Classes\Jance.Assoc.scss" Type="string" Value="SCSS file" />
-        <RegistryValue Root="HKLM" Key="Software\Classes\Jance.Assoc.scss\DefaultIcon" Type="string" Value="&quot;[#Path]&quot;,0" />
-        <RegistryValue Root="HKLM" Key="Software\Classes\Jance.Assoc.scss\shell\open\command" Type="string" Value="&quot;[#Path]&quot; &quot;%1&quot;" KeyPath="yes" />
+        <RegistryValue Root="HKLM" Key="Software\Classes\Jance.Assoc.scss\DefaultIcon" Type="string" Value="&quot;[INSTALLDIR]jance.exe&quot;,0" />
+        <RegistryValue Root="HKLM" Key="Software\Classes\Jance.Assoc.scss\shell\open\command" Type="string" Value="&quot;[INSTALLDIR]jance.exe&quot; &quot;%1&quot;" KeyPath="yes" />
         <RegistryValue Root="HKLM" Key="Software\Classes\.scss\OpenWithProgids" Name="Jance.Assoc.scss" Type="string" Value="" />
         <RegistryValue Root="HKLM" Key="Software\Hxgh\Jance\Capabilities\FileAssociations" Name=".scss" Type="string" Value="Jance.Assoc.scss" />
       </Component>
       <Component Id="JanceAssoc_sass" Guid="*" Win64="$(var.JanceWin64)">
         <RegistryValue Root="HKLM" Key="Software\Classes\Jance.Assoc.sass" Type="string" Value="SASS file" />
-        <RegistryValue Root="HKLM" Key="Software\Classes\Jance.Assoc.sass\DefaultIcon" Type="string" Value="&quot;[#Path]&quot;,0" />
-        <RegistryValue Root="HKLM" Key="Software\Classes\Jance.Assoc.sass\shell\open\command" Type="string" Value="&quot;[#Path]&quot; &quot;%1&quot;" KeyPath="yes" />
+        <RegistryValue Root="HKLM" Key="Software\Classes\Jance.Assoc.sass\DefaultIcon" Type="string" Value="&quot;[INSTALLDIR]jance.exe&quot;,0" />
+        <RegistryValue Root="HKLM" Key="Software\Classes\Jance.Assoc.sass\shell\open\command" Type="string" Value="&quot;[INSTALLDIR]jance.exe&quot; &quot;%1&quot;" KeyPath="yes" />
         <RegistryValue Root="HKLM" Key="Software\Classes\.sass\OpenWithProgids" Name="Jance.Assoc.sass" Type="string" Value="" />
         <RegistryValue Root="HKLM" Key="Software\Hxgh\Jance\Capabilities\FileAssociations" Name=".sass" Type="string" Value="Jance.Assoc.sass" />
       </Component>
       <Component Id="JanceAssoc_less" Guid="*" Win64="$(var.JanceWin64)">
         <RegistryValue Root="HKLM" Key="Software\Classes\Jance.Assoc.less" Type="string" Value="LESS file" />
-        <RegistryValue Root="HKLM" Key="Software\Classes\Jance.Assoc.less\DefaultIcon" Type="string" Value="&quot;[#Path]&quot;,0" />
-        <RegistryValue Root="HKLM" Key="Software\Classes\Jance.Assoc.less\shell\open\command" Type="string" Value="&quot;[#Path]&quot; &quot;%1&quot;" KeyPath="yes" />
+        <RegistryValue Root="HKLM" Key="Software\Classes\Jance.Assoc.less\DefaultIcon" Type="string" Value="&quot;[INSTALLDIR]jance.exe&quot;,0" />
+        <RegistryValue Root="HKLM" Key="Software\Classes\Jance.Assoc.less\shell\open\command" Type="string" Value="&quot;[INSTALLDIR]jance.exe&quot; &quot;%1&quot;" KeyPath="yes" />
         <RegistryValue Root="HKLM" Key="Software\Classes\.less\OpenWithProgids" Name="Jance.Assoc.less" Type="string" Value="" />
         <RegistryValue Root="HKLM" Key="Software\Hxgh\Jance\Capabilities\FileAssociations" Name=".less" Type="string" Value="Jance.Assoc.less" />
       </Component>
       <Component Id="JanceAssoc_vue" Guid="*" Win64="$(var.JanceWin64)">
         <RegistryValue Root="HKLM" Key="Software\Classes\Jance.Assoc.vue" Type="string" Value="VUE file" />
-        <RegistryValue Root="HKLM" Key="Software\Classes\Jance.Assoc.vue\DefaultIcon" Type="string" Value="&quot;[#Path]&quot;,0" />
-        <RegistryValue Root="HKLM" Key="Software\Classes\Jance.Assoc.vue\shell\open\command" Type="string" Value="&quot;[#Path]&quot; &quot;%1&quot;" KeyPath="yes" />
+        <RegistryValue Root="HKLM" Key="Software\Classes\Jance.Assoc.vue\DefaultIcon" Type="string" Value="&quot;[INSTALLDIR]jance.exe&quot;,0" />
+        <RegistryValue Root="HKLM" Key="Software\Classes\Jance.Assoc.vue\shell\open\command" Type="string" Value="&quot;[INSTALLDIR]jance.exe&quot; &quot;%1&quot;" KeyPath="yes" />
         <RegistryValue Root="HKLM" Key="Software\Classes\.vue\OpenWithProgids" Name="Jance.Assoc.vue" Type="string" Value="" />
         <RegistryValue Root="HKLM" Key="Software\Hxgh\Jance\Capabilities\FileAssociations" Name=".vue" Type="string" Value="Jance.Assoc.vue" />
       </Component>
       <Component Id="JanceAssoc_svelte" Guid="*" Win64="$(var.JanceWin64)">
         <RegistryValue Root="HKLM" Key="Software\Classes\Jance.Assoc.svelte" Type="string" Value="SVELTE file" />
-        <RegistryValue Root="HKLM" Key="Software\Classes\Jance.Assoc.svelte\DefaultIcon" Type="string" Value="&quot;[#Path]&quot;,0" />
-        <RegistryValue Root="HKLM" Key="Software\Classes\Jance.Assoc.svelte\shell\open\command" Type="string" Value="&quot;[#Path]&quot; &quot;%1&quot;" KeyPath="yes" />
+        <RegistryValue Root="HKLM" Key="Software\Classes\Jance.Assoc.svelte\DefaultIcon" Type="string" Value="&quot;[INSTALLDIR]jance.exe&quot;,0" />
+        <RegistryValue Root="HKLM" Key="Software\Classes\Jance.Assoc.svelte\shell\open\command" Type="string" Value="&quot;[INSTALLDIR]jance.exe&quot; &quot;%1&quot;" KeyPath="yes" />
         <RegistryValue Root="HKLM" Key="Software\Classes\.svelte\OpenWithProgids" Name="Jance.Assoc.svelte" Type="string" Value="" />
         <RegistryValue Root="HKLM" Key="Software\Hxgh\Jance\Capabilities\FileAssociations" Name=".svelte" Type="string" Value="Jance.Assoc.svelte" />
       </Component>
       <Component Id="JanceAssoc_astro" Guid="*" Win64="$(var.JanceWin64)">
         <RegistryValue Root="HKLM" Key="Software\Classes\Jance.Assoc.astro" Type="string" Value="ASTRO file" />
-        <RegistryValue Root="HKLM" Key="Software\Classes\Jance.Assoc.astro\DefaultIcon" Type="string" Value="&quot;[#Path]&quot;,0" />
-        <RegistryValue Root="HKLM" Key="Software\Classes\Jance.Assoc.astro\shell\open\command" Type="string" Value="&quot;[#Path]&quot; &quot;%1&quot;" KeyPath="yes" />
+        <RegistryValue Root="HKLM" Key="Software\Classes\Jance.Assoc.astro\DefaultIcon" Type="string" Value="&quot;[INSTALLDIR]jance.exe&quot;,0" />
+        <RegistryValue Root="HKLM" Key="Software\Classes\Jance.Assoc.astro\shell\open\command" Type="string" Value="&quot;[INSTALLDIR]jance.exe&quot; &quot;%1&quot;" KeyPath="yes" />
         <RegistryValue Root="HKLM" Key="Software\Classes\.astro\OpenWithProgids" Name="Jance.Assoc.astro" Type="string" Value="" />
         <RegistryValue Root="HKLM" Key="Software\Hxgh\Jance\Capabilities\FileAssociations" Name=".astro" Type="string" Value="Jance.Assoc.astro" />
       </Component>
       <Component Id="JanceAssoc_mdx" Guid="*" Win64="$(var.JanceWin64)">
         <RegistryValue Root="HKLM" Key="Software\Classes\Jance.Assoc.mdx" Type="string" Value="MDX file" />
-        <RegistryValue Root="HKLM" Key="Software\Classes\Jance.Assoc.mdx\DefaultIcon" Type="string" Value="&quot;[#Path]&quot;,0" />
-        <RegistryValue Root="HKLM" Key="Software\Classes\Jance.Assoc.mdx\shell\open\command" Type="string" Value="&quot;[#Path]&quot; &quot;%1&quot;" KeyPath="yes" />
+        <RegistryValue Root="HKLM" Key="Software\Classes\Jance.Assoc.mdx\DefaultIcon" Type="string" Value="&quot;[INSTALLDIR]jance.exe&quot;,0" />
+        <RegistryValue Root="HKLM" Key="Software\Classes\Jance.Assoc.mdx\shell\open\command" Type="string" Value="&quot;[INSTALLDIR]jance.exe&quot; &quot;%1&quot;" KeyPath="yes" />
         <RegistryValue Root="HKLM" Key="Software\Classes\.mdx\OpenWithProgids" Name="Jance.Assoc.mdx" Type="string" Value="" />
         <RegistryValue Root="HKLM" Key="Software\Hxgh\Jance\Capabilities\FileAssociations" Name=".mdx" Type="string" Value="Jance.Assoc.mdx" />
       </Component>
       <Component Id="JanceAssoc_rs" Guid="*" Win64="$(var.JanceWin64)">
         <RegistryValue Root="HKLM" Key="Software\Classes\Jance.Assoc.rs" Type="string" Value="RS file" />
-        <RegistryValue Root="HKLM" Key="Software\Classes\Jance.Assoc.rs\DefaultIcon" Type="string" Value="&quot;[#Path]&quot;,0" />
-        <RegistryValue Root="HKLM" Key="Software\Classes\Jance.Assoc.rs\shell\open\command" Type="string" Value="&quot;[#Path]&quot; &quot;%1&quot;" KeyPath="yes" />
+        <RegistryValue Root="HKLM" Key="Software\Classes\Jance.Assoc.rs\DefaultIcon" Type="string" Value="&quot;[INSTALLDIR]jance.exe&quot;,0" />
+        <RegistryValue Root="HKLM" Key="Software\Classes\Jance.Assoc.rs\shell\open\command" Type="string" Value="&quot;[INSTALLDIR]jance.exe&quot; &quot;%1&quot;" KeyPath="yes" />
         <RegistryValue Root="HKLM" Key="Software\Classes\.rs\OpenWithProgids" Name="Jance.Assoc.rs" Type="string" Value="" />
         <RegistryValue Root="HKLM" Key="Software\Hxgh\Jance\Capabilities\FileAssociations" Name=".rs" Type="string" Value="Jance.Assoc.rs" />
       </Component>
       <Component Id="JanceAssoc_go" Guid="*" Win64="$(var.JanceWin64)">
         <RegistryValue Root="HKLM" Key="Software\Classes\Jance.Assoc.go" Type="string" Value="GO file" />
-        <RegistryValue Root="HKLM" Key="Software\Classes\Jance.Assoc.go\DefaultIcon" Type="string" Value="&quot;[#Path]&quot;,0" />
-        <RegistryValue Root="HKLM" Key="Software\Classes\Jance.Assoc.go\shell\open\command" Type="string" Value="&quot;[#Path]&quot; &quot;%1&quot;" KeyPath="yes" />
+        <RegistryValue Root="HKLM" Key="Software\Classes\Jance.Assoc.go\DefaultIcon" Type="string" Value="&quot;[INSTALLDIR]jance.exe&quot;,0" />
+        <RegistryValue Root="HKLM" Key="Software\Classes\Jance.Assoc.go\shell\open\command" Type="string" Value="&quot;[INSTALLDIR]jance.exe&quot; &quot;%1&quot;" KeyPath="yes" />
         <RegistryValue Root="HKLM" Key="Software\Classes\.go\OpenWithProgids" Name="Jance.Assoc.go" Type="string" Value="" />
         <RegistryValue Root="HKLM" Key="Software\Hxgh\Jance\Capabilities\FileAssociations" Name=".go" Type="string" Value="Jance.Assoc.go" />
       </Component>
       <Component Id="JanceAssoc_pyi" Guid="*" Win64="$(var.JanceWin64)">
         <RegistryValue Root="HKLM" Key="Software\Classes\Jance.Assoc.pyi" Type="string" Value="PYI file" />
-        <RegistryValue Root="HKLM" Key="Software\Classes\Jance.Assoc.pyi\DefaultIcon" Type="string" Value="&quot;[#Path]&quot;,0" />
-        <RegistryValue Root="HKLM" Key="Software\Classes\Jance.Assoc.pyi\shell\open\command" Type="string" Value="&quot;[#Path]&quot; &quot;%1&quot;" KeyPath="yes" />
+        <RegistryValue Root="HKLM" Key="Software\Classes\Jance.Assoc.pyi\DefaultIcon" Type="string" Value="&quot;[INSTALLDIR]jance.exe&quot;,0" />
+        <RegistryValue Root="HKLM" Key="Software\Classes\Jance.Assoc.pyi\shell\open\command" Type="string" Value="&quot;[INSTALLDIR]jance.exe&quot; &quot;%1&quot;" KeyPath="yes" />
         <RegistryValue Root="HKLM" Key="Software\Classes\.pyi\OpenWithProgids" Name="Jance.Assoc.pyi" Type="string" Value="" />
         <RegistryValue Root="HKLM" Key="Software\Hxgh\Jance\Capabilities\FileAssociations" Name=".pyi" Type="string" Value="Jance.Assoc.pyi" />
       </Component>
       <Component Id="JanceAssoc_java" Guid="*" Win64="$(var.JanceWin64)">
         <RegistryValue Root="HKLM" Key="Software\Classes\Jance.Assoc.java" Type="string" Value="JAVA file" />
-        <RegistryValue Root="HKLM" Key="Software\Classes\Jance.Assoc.java\DefaultIcon" Type="string" Value="&quot;[#Path]&quot;,0" />
-        <RegistryValue Root="HKLM" Key="Software\Classes\Jance.Assoc.java\shell\open\command" Type="string" Value="&quot;[#Path]&quot; &quot;%1&quot;" KeyPath="yes" />
+        <RegistryValue Root="HKLM" Key="Software\Classes\Jance.Assoc.java\DefaultIcon" Type="string" Value="&quot;[INSTALLDIR]jance.exe&quot;,0" />
+        <RegistryValue Root="HKLM" Key="Software\Classes\Jance.Assoc.java\shell\open\command" Type="string" Value="&quot;[INSTALLDIR]jance.exe&quot; &quot;%1&quot;" KeyPath="yes" />
         <RegistryValue Root="HKLM" Key="Software\Classes\.java\OpenWithProgids" Name="Jance.Assoc.java" Type="string" Value="" />
         <RegistryValue Root="HKLM" Key="Software\Hxgh\Jance\Capabilities\FileAssociations" Name=".java" Type="string" Value="Jance.Assoc.java" />
       </Component>
       <Component Id="JanceAssoc_kt" Guid="*" Win64="$(var.JanceWin64)">
         <RegistryValue Root="HKLM" Key="Software\Classes\Jance.Assoc.kt" Type="string" Value="KT file" />
-        <RegistryValue Root="HKLM" Key="Software\Classes\Jance.Assoc.kt\DefaultIcon" Type="string" Value="&quot;[#Path]&quot;,0" />
-        <RegistryValue Root="HKLM" Key="Software\Classes\Jance.Assoc.kt\shell\open\command" Type="string" Value="&quot;[#Path]&quot; &quot;%1&quot;" KeyPath="yes" />
+        <RegistryValue Root="HKLM" Key="Software\Classes\Jance.Assoc.kt\DefaultIcon" Type="string" Value="&quot;[INSTALLDIR]jance.exe&quot;,0" />
+        <RegistryValue Root="HKLM" Key="Software\Classes\Jance.Assoc.kt\shell\open\command" Type="string" Value="&quot;[INSTALLDIR]jance.exe&quot; &quot;%1&quot;" KeyPath="yes" />
         <RegistryValue Root="HKLM" Key="Software\Classes\.kt\OpenWithProgids" Name="Jance.Assoc.kt" Type="string" Value="" />
         <RegistryValue Root="HKLM" Key="Software\Hxgh\Jance\Capabilities\FileAssociations" Name=".kt" Type="string" Value="Jance.Assoc.kt" />
       </Component>
       <Component Id="JanceAssoc_swift" Guid="*" Win64="$(var.JanceWin64)">
         <RegistryValue Root="HKLM" Key="Software\Classes\Jance.Assoc.swift" Type="string" Value="SWIFT file" />
-        <RegistryValue Root="HKLM" Key="Software\Classes\Jance.Assoc.swift\DefaultIcon" Type="string" Value="&quot;[#Path]&quot;,0" />
-        <RegistryValue Root="HKLM" Key="Software\Classes\Jance.Assoc.swift\shell\open\command" Type="string" Value="&quot;[#Path]&quot; &quot;%1&quot;" KeyPath="yes" />
+        <RegistryValue Root="HKLM" Key="Software\Classes\Jance.Assoc.swift\DefaultIcon" Type="string" Value="&quot;[INSTALLDIR]jance.exe&quot;,0" />
+        <RegistryValue Root="HKLM" Key="Software\Classes\Jance.Assoc.swift\shell\open\command" Type="string" Value="&quot;[INSTALLDIR]jance.exe&quot; &quot;%1&quot;" KeyPath="yes" />
         <RegistryValue Root="HKLM" Key="Software\Classes\.swift\OpenWithProgids" Name="Jance.Assoc.swift" Type="string" Value="" />
         <RegistryValue Root="HKLM" Key="Software\Hxgh\Jance\Capabilities\FileAssociations" Name=".swift" Type="string" Value="Jance.Assoc.swift" />
       </Component>
       <Component Id="JanceAssoc_c" Guid="*" Win64="$(var.JanceWin64)">
         <RegistryValue Root="HKLM" Key="Software\Classes\Jance.Assoc.c" Type="string" Value="C file" />
-        <RegistryValue Root="HKLM" Key="Software\Classes\Jance.Assoc.c\DefaultIcon" Type="string" Value="&quot;[#Path]&quot;,0" />
-        <RegistryValue Root="HKLM" Key="Software\Classes\Jance.Assoc.c\shell\open\command" Type="string" Value="&quot;[#Path]&quot; &quot;%1&quot;" KeyPath="yes" />
+        <RegistryValue Root="HKLM" Key="Software\Classes\Jance.Assoc.c\DefaultIcon" Type="string" Value="&quot;[INSTALLDIR]jance.exe&quot;,0" />
+        <RegistryValue Root="HKLM" Key="Software\Classes\Jance.Assoc.c\shell\open\command" Type="string" Value="&quot;[INSTALLDIR]jance.exe&quot; &quot;%1&quot;" KeyPath="yes" />
         <RegistryValue Root="HKLM" Key="Software\Classes\.c\OpenWithProgids" Name="Jance.Assoc.c" Type="string" Value="" />
         <RegistryValue Root="HKLM" Key="Software\Hxgh\Jance\Capabilities\FileAssociations" Name=".c" Type="string" Value="Jance.Assoc.c" />
       </Component>
       <Component Id="JanceAssoc_h" Guid="*" Win64="$(var.JanceWin64)">
         <RegistryValue Root="HKLM" Key="Software\Classes\Jance.Assoc.h" Type="string" Value="H file" />
-        <RegistryValue Root="HKLM" Key="Software\Classes\Jance.Assoc.h\DefaultIcon" Type="string" Value="&quot;[#Path]&quot;,0" />
-        <RegistryValue Root="HKLM" Key="Software\Classes\Jance.Assoc.h\shell\open\command" Type="string" Value="&quot;[#Path]&quot; &quot;%1&quot;" KeyPath="yes" />
+        <RegistryValue Root="HKLM" Key="Software\Classes\Jance.Assoc.h\DefaultIcon" Type="string" Value="&quot;[INSTALLDIR]jance.exe&quot;,0" />
+        <RegistryValue Root="HKLM" Key="Software\Classes\Jance.Assoc.h\shell\open\command" Type="string" Value="&quot;[INSTALLDIR]jance.exe&quot; &quot;%1&quot;" KeyPath="yes" />
         <RegistryValue Root="HKLM" Key="Software\Classes\.h\OpenWithProgids" Name="Jance.Assoc.h" Type="string" Value="" />
         <RegistryValue Root="HKLM" Key="Software\Hxgh\Jance\Capabilities\FileAssociations" Name=".h" Type="string" Value="Jance.Assoc.h" />
       </Component>
       <Component Id="JanceAssoc_cc" Guid="*" Win64="$(var.JanceWin64)">
         <RegistryValue Root="HKLM" Key="Software\Classes\Jance.Assoc.cc" Type="string" Value="CC file" />
-        <RegistryValue Root="HKLM" Key="Software\Classes\Jance.Assoc.cc\DefaultIcon" Type="string" Value="&quot;[#Path]&quot;,0" />
-        <RegistryValue Root="HKLM" Key="Software\Classes\Jance.Assoc.cc\shell\open\command" Type="string" Value="&quot;[#Path]&quot; &quot;%1&quot;" KeyPath="yes" />
+        <RegistryValue Root="HKLM" Key="Software\Classes\Jance.Assoc.cc\DefaultIcon" Type="string" Value="&quot;[INSTALLDIR]jance.exe&quot;,0" />
+        <RegistryValue Root="HKLM" Key="Software\Classes\Jance.Assoc.cc\shell\open\command" Type="string" Value="&quot;[INSTALLDIR]jance.exe&quot; &quot;%1&quot;" KeyPath="yes" />
         <RegistryValue Root="HKLM" Key="Software\Classes\.cc\OpenWithProgids" Name="Jance.Assoc.cc" Type="string" Value="" />
         <RegistryValue Root="HKLM" Key="Software\Hxgh\Jance\Capabilities\FileAssociations" Name=".cc" Type="string" Value="Jance.Assoc.cc" />
       </Component>
       <Component Id="JanceAssoc_cpp" Guid="*" Win64="$(var.JanceWin64)">
         <RegistryValue Root="HKLM" Key="Software\Classes\Jance.Assoc.cpp" Type="string" Value="CPP file" />
-        <RegistryValue Root="HKLM" Key="Software\Classes\Jance.Assoc.cpp\DefaultIcon" Type="string" Value="&quot;[#Path]&quot;,0" />
-        <RegistryValue Root="HKLM" Key="Software\Classes\Jance.Assoc.cpp\shell\open\command" Type="string" Value="&quot;[#Path]&quot; &quot;%1&quot;" KeyPath="yes" />
+        <RegistryValue Root="HKLM" Key="Software\Classes\Jance.Assoc.cpp\DefaultIcon" Type="string" Value="&quot;[INSTALLDIR]jance.exe&quot;,0" />
+        <RegistryValue Root="HKLM" Key="Software\Classes\Jance.Assoc.cpp\shell\open\command" Type="string" Value="&quot;[INSTALLDIR]jance.exe&quot; &quot;%1&quot;" KeyPath="yes" />
         <RegistryValue Root="HKLM" Key="Software\Classes\.cpp\OpenWithProgids" Name="Jance.Assoc.cpp" Type="string" Value="" />
         <RegistryValue Root="HKLM" Key="Software\Hxgh\Jance\Capabilities\FileAssociations" Name=".cpp" Type="string" Value="Jance.Assoc.cpp" />
       </Component>
       <Component Id="JanceAssoc_cxx" Guid="*" Win64="$(var.JanceWin64)">
         <RegistryValue Root="HKLM" Key="Software\Classes\Jance.Assoc.cxx" Type="string" Value="CXX file" />
-        <RegistryValue Root="HKLM" Key="Software\Classes\Jance.Assoc.cxx\DefaultIcon" Type="string" Value="&quot;[#Path]&quot;,0" />
-        <RegistryValue Root="HKLM" Key="Software\Classes\Jance.Assoc.cxx\shell\open\command" Type="string" Value="&quot;[#Path]&quot; &quot;%1&quot;" KeyPath="yes" />
+        <RegistryValue Root="HKLM" Key="Software\Classes\Jance.Assoc.cxx\DefaultIcon" Type="string" Value="&quot;[INSTALLDIR]jance.exe&quot;,0" />
+        <RegistryValue Root="HKLM" Key="Software\Classes\Jance.Assoc.cxx\shell\open\command" Type="string" Value="&quot;[INSTALLDIR]jance.exe&quot; &quot;%1&quot;" KeyPath="yes" />
         <RegistryValue Root="HKLM" Key="Software\Classes\.cxx\OpenWithProgids" Name="Jance.Assoc.cxx" Type="string" Value="" />
         <RegistryValue Root="HKLM" Key="Software\Hxgh\Jance\Capabilities\FileAssociations" Name=".cxx" Type="string" Value="Jance.Assoc.cxx" />
       </Component>
       <Component Id="JanceAssoc_hpp" Guid="*" Win64="$(var.JanceWin64)">
         <RegistryValue Root="HKLM" Key="Software\Classes\Jance.Assoc.hpp" Type="string" Value="HPP file" />
-        <RegistryValue Root="HKLM" Key="Software\Classes\Jance.Assoc.hpp\DefaultIcon" Type="string" Value="&quot;[#Path]&quot;,0" />
-        <RegistryValue Root="HKLM" Key="Software\Classes\Jance.Assoc.hpp\shell\open\command" Type="string" Value="&quot;[#Path]&quot; &quot;%1&quot;" KeyPath="yes" />
+        <RegistryValue Root="HKLM" Key="Software\Classes\Jance.Assoc.hpp\DefaultIcon" Type="string" Value="&quot;[INSTALLDIR]jance.exe&quot;,0" />
+        <RegistryValue Root="HKLM" Key="Software\Classes\Jance.Assoc.hpp\shell\open\command" Type="string" Value="&quot;[INSTALLDIR]jance.exe&quot; &quot;%1&quot;" KeyPath="yes" />
         <RegistryValue Root="HKLM" Key="Software\Classes\.hpp\OpenWithProgids" Name="Jance.Assoc.hpp" Type="string" Value="" />
         <RegistryValue Root="HKLM" Key="Software\Hxgh\Jance\Capabilities\FileAssociations" Name=".hpp" Type="string" Value="Jance.Assoc.hpp" />
       </Component>
       <Component Id="JanceAssoc_hxx" Guid="*" Win64="$(var.JanceWin64)">
         <RegistryValue Root="HKLM" Key="Software\Classes\Jance.Assoc.hxx" Type="string" Value="HXX file" />
-        <RegistryValue Root="HKLM" Key="Software\Classes\Jance.Assoc.hxx\DefaultIcon" Type="string" Value="&quot;[#Path]&quot;,0" />
-        <RegistryValue Root="HKLM" Key="Software\Classes\Jance.Assoc.hxx\shell\open\command" Type="string" Value="&quot;[#Path]&quot; &quot;%1&quot;" KeyPath="yes" />
+        <RegistryValue Root="HKLM" Key="Software\Classes\Jance.Assoc.hxx\DefaultIcon" Type="string" Value="&quot;[INSTALLDIR]jance.exe&quot;,0" />
+        <RegistryValue Root="HKLM" Key="Software\Classes\Jance.Assoc.hxx\shell\open\command" Type="string" Value="&quot;[INSTALLDIR]jance.exe&quot; &quot;%1&quot;" KeyPath="yes" />
         <RegistryValue Root="HKLM" Key="Software\Classes\.hxx\OpenWithProgids" Name="Jance.Assoc.hxx" Type="string" Value="" />
         <RegistryValue Root="HKLM" Key="Software\Hxgh\Jance\Capabilities\FileAssociations" Name=".hxx" Type="string" Value="Jance.Assoc.hxx" />
       </Component>
       <Component Id="JanceAssoc_cs" Guid="*" Win64="$(var.JanceWin64)">
         <RegistryValue Root="HKLM" Key="Software\Classes\Jance.Assoc.cs" Type="string" Value="CS file" />
-        <RegistryValue Root="HKLM" Key="Software\Classes\Jance.Assoc.cs\DefaultIcon" Type="string" Value="&quot;[#Path]&quot;,0" />
-        <RegistryValue Root="HKLM" Key="Software\Classes\Jance.Assoc.cs\shell\open\command" Type="string" Value="&quot;[#Path]&quot; &quot;%1&quot;" KeyPath="yes" />
+        <RegistryValue Root="HKLM" Key="Software\Classes\Jance.Assoc.cs\DefaultIcon" Type="string" Value="&quot;[INSTALLDIR]jance.exe&quot;,0" />
+        <RegistryValue Root="HKLM" Key="Software\Classes\Jance.Assoc.cs\shell\open\command" Type="string" Value="&quot;[INSTALLDIR]jance.exe&quot; &quot;%1&quot;" KeyPath="yes" />
         <RegistryValue Root="HKLM" Key="Software\Classes\.cs\OpenWithProgids" Name="Jance.Assoc.cs" Type="string" Value="" />
         <RegistryValue Root="HKLM" Key="Software\Hxgh\Jance\Capabilities\FileAssociations" Name=".cs" Type="string" Value="Jance.Assoc.cs" />
       </Component>
       <Component Id="JanceAssoc_dart" Guid="*" Win64="$(var.JanceWin64)">
         <RegistryValue Root="HKLM" Key="Software\Classes\Jance.Assoc.dart" Type="string" Value="DART file" />
-        <RegistryValue Root="HKLM" Key="Software\Classes\Jance.Assoc.dart\DefaultIcon" Type="string" Value="&quot;[#Path]&quot;,0" />
-        <RegistryValue Root="HKLM" Key="Software\Classes\Jance.Assoc.dart\shell\open\command" Type="string" Value="&quot;[#Path]&quot; &quot;%1&quot;" KeyPath="yes" />
+        <RegistryValue Root="HKLM" Key="Software\Classes\Jance.Assoc.dart\DefaultIcon" Type="string" Value="&quot;[INSTALLDIR]jance.exe&quot;,0" />
+        <RegistryValue Root="HKLM" Key="Software\Classes\Jance.Assoc.dart\shell\open\command" Type="string" Value="&quot;[INSTALLDIR]jance.exe&quot; &quot;%1&quot;" KeyPath="yes" />
         <RegistryValue Root="HKLM" Key="Software\Classes\.dart\OpenWithProgids" Name="Jance.Assoc.dart" Type="string" Value="" />
         <RegistryValue Root="HKLM" Key="Software\Hxgh\Jance\Capabilities\FileAssociations" Name=".dart" Type="string" Value="Jance.Assoc.dart" />
       </Component>
       <Component Id="JanceAssoc_scala" Guid="*" Win64="$(var.JanceWin64)">
         <RegistryValue Root="HKLM" Key="Software\Classes\Jance.Assoc.scala" Type="string" Value="SCALA file" />
-        <RegistryValue Root="HKLM" Key="Software\Classes\Jance.Assoc.scala\DefaultIcon" Type="string" Value="&quot;[#Path]&quot;,0" />
-        <RegistryValue Root="HKLM" Key="Software\Classes\Jance.Assoc.scala\shell\open\command" Type="string" Value="&quot;[#Path]&quot; &quot;%1&quot;" KeyPath="yes" />
+        <RegistryValue Root="HKLM" Key="Software\Classes\Jance.Assoc.scala\DefaultIcon" Type="string" Value="&quot;[INSTALLDIR]jance.exe&quot;,0" />
+        <RegistryValue Root="HKLM" Key="Software\Classes\Jance.Assoc.scala\shell\open\command" Type="string" Value="&quot;[INSTALLDIR]jance.exe&quot; &quot;%1&quot;" KeyPath="yes" />
         <RegistryValue Root="HKLM" Key="Software\Classes\.scala\OpenWithProgids" Name="Jance.Assoc.scala" Type="string" Value="" />
         <RegistryValue Root="HKLM" Key="Software\Hxgh\Jance\Capabilities\FileAssociations" Name=".scala" Type="string" Value="Jance.Assoc.scala" />
       </Component>
       <Component Id="JanceAssoc_zig" Guid="*" Win64="$(var.JanceWin64)">
         <RegistryValue Root="HKLM" Key="Software\Classes\Jance.Assoc.zig" Type="string" Value="ZIG file" />
-        <RegistryValue Root="HKLM" Key="Software\Classes\Jance.Assoc.zig\DefaultIcon" Type="string" Value="&quot;[#Path]&quot;,0" />
-        <RegistryValue Root="HKLM" Key="Software\Classes\Jance.Assoc.zig\shell\open\command" Type="string" Value="&quot;[#Path]&quot; &quot;%1&quot;" KeyPath="yes" />
+        <RegistryValue Root="HKLM" Key="Software\Classes\Jance.Assoc.zig\DefaultIcon" Type="string" Value="&quot;[INSTALLDIR]jance.exe&quot;,0" />
+        <RegistryValue Root="HKLM" Key="Software\Classes\Jance.Assoc.zig\shell\open\command" Type="string" Value="&quot;[INSTALLDIR]jance.exe&quot; &quot;%1&quot;" KeyPath="yes" />
         <RegistryValue Root="HKLM" Key="Software\Classes\.zig\OpenWithProgids" Name="Jance.Assoc.zig" Type="string" Value="" />
         <RegistryValue Root="HKLM" Key="Software\Hxgh\Jance\Capabilities\FileAssociations" Name=".zig" Type="string" Value="Jance.Assoc.zig" />
       </Component>
       <Component Id="JanceAssoc_ex" Guid="*" Win64="$(var.JanceWin64)">
         <RegistryValue Root="HKLM" Key="Software\Classes\Jance.Assoc.ex" Type="string" Value="EX file" />
-        <RegistryValue Root="HKLM" Key="Software\Classes\Jance.Assoc.ex\DefaultIcon" Type="string" Value="&quot;[#Path]&quot;,0" />
-        <RegistryValue Root="HKLM" Key="Software\Classes\Jance.Assoc.ex\shell\open\command" Type="string" Value="&quot;[#Path]&quot; &quot;%1&quot;" KeyPath="yes" />
+        <RegistryValue Root="HKLM" Key="Software\Classes\Jance.Assoc.ex\DefaultIcon" Type="string" Value="&quot;[INSTALLDIR]jance.exe&quot;,0" />
+        <RegistryValue Root="HKLM" Key="Software\Classes\Jance.Assoc.ex\shell\open\command" Type="string" Value="&quot;[INSTALLDIR]jance.exe&quot; &quot;%1&quot;" KeyPath="yes" />
         <RegistryValue Root="HKLM" Key="Software\Classes\.ex\OpenWithProgids" Name="Jance.Assoc.ex" Type="string" Value="" />
         <RegistryValue Root="HKLM" Key="Software\Hxgh\Jance\Capabilities\FileAssociations" Name=".ex" Type="string" Value="Jance.Assoc.ex" />
       </Component>
       <Component Id="JanceAssoc_toml" Guid="*" Win64="$(var.JanceWin64)">
         <RegistryValue Root="HKLM" Key="Software\Classes\Jance.Assoc.toml" Type="string" Value="TOML file" />
-        <RegistryValue Root="HKLM" Key="Software\Classes\Jance.Assoc.toml\DefaultIcon" Type="string" Value="&quot;[#Path]&quot;,0" />
-        <RegistryValue Root="HKLM" Key="Software\Classes\Jance.Assoc.toml\shell\open\command" Type="string" Value="&quot;[#Path]&quot; &quot;%1&quot;" KeyPath="yes" />
+        <RegistryValue Root="HKLM" Key="Software\Classes\Jance.Assoc.toml\DefaultIcon" Type="string" Value="&quot;[INSTALLDIR]jance.exe&quot;,0" />
+        <RegistryValue Root="HKLM" Key="Software\Classes\Jance.Assoc.toml\shell\open\command" Type="string" Value="&quot;[INSTALLDIR]jance.exe&quot; &quot;%1&quot;" KeyPath="yes" />
         <RegistryValue Root="HKLM" Key="Software\Classes\.toml\OpenWithProgids" Name="Jance.Assoc.toml" Type="string" Value="" />
         <RegistryValue Root="HKLM" Key="Software\Hxgh\Jance\Capabilities\FileAssociations" Name=".toml" Type="string" Value="Jance.Assoc.toml" />
       </Component>
       <Component Id="JanceAssoc_ini" Guid="*" Win64="$(var.JanceWin64)">
         <RegistryValue Root="HKLM" Key="Software\Classes\Jance.Assoc.ini" Type="string" Value="INI file" />
-        <RegistryValue Root="HKLM" Key="Software\Classes\Jance.Assoc.ini\DefaultIcon" Type="string" Value="&quot;[#Path]&quot;,0" />
-        <RegistryValue Root="HKLM" Key="Software\Classes\Jance.Assoc.ini\shell\open\command" Type="string" Value="&quot;[#Path]&quot; &quot;%1&quot;" KeyPath="yes" />
+        <RegistryValue Root="HKLM" Key="Software\Classes\Jance.Assoc.ini\DefaultIcon" Type="string" Value="&quot;[INSTALLDIR]jance.exe&quot;,0" />
+        <RegistryValue Root="HKLM" Key="Software\Classes\Jance.Assoc.ini\shell\open\command" Type="string" Value="&quot;[INSTALLDIR]jance.exe&quot; &quot;%1&quot;" KeyPath="yes" />
         <RegistryValue Root="HKLM" Key="Software\Classes\.ini\OpenWithProgids" Name="Jance.Assoc.ini" Type="string" Value="" />
         <RegistryValue Root="HKLM" Key="Software\Hxgh\Jance\Capabilities\FileAssociations" Name=".ini" Type="string" Value="Jance.Assoc.ini" />
       </Component>
       <Component Id="JanceAssoc_conf" Guid="*" Win64="$(var.JanceWin64)">
         <RegistryValue Root="HKLM" Key="Software\Classes\Jance.Assoc.conf" Type="string" Value="CONF file" />
-        <RegistryValue Root="HKLM" Key="Software\Classes\Jance.Assoc.conf\DefaultIcon" Type="string" Value="&quot;[#Path]&quot;,0" />
-        <RegistryValue Root="HKLM" Key="Software\Classes\Jance.Assoc.conf\shell\open\command" Type="string" Value="&quot;[#Path]&quot; &quot;%1&quot;" KeyPath="yes" />
+        <RegistryValue Root="HKLM" Key="Software\Classes\Jance.Assoc.conf\DefaultIcon" Type="string" Value="&quot;[INSTALLDIR]jance.exe&quot;,0" />
+        <RegistryValue Root="HKLM" Key="Software\Classes\Jance.Assoc.conf\shell\open\command" Type="string" Value="&quot;[INSTALLDIR]jance.exe&quot; &quot;%1&quot;" KeyPath="yes" />
         <RegistryValue Root="HKLM" Key="Software\Classes\.conf\OpenWithProgids" Name="Jance.Assoc.conf" Type="string" Value="" />
         <RegistryValue Root="HKLM" Key="Software\Hxgh\Jance\Capabilities\FileAssociations" Name=".conf" Type="string" Value="Jance.Assoc.conf" />
       </Component>
       <Component Id="JanceAssoc_cfg" Guid="*" Win64="$(var.JanceWin64)">
         <RegistryValue Root="HKLM" Key="Software\Classes\Jance.Assoc.cfg" Type="string" Value="CFG file" />
-        <RegistryValue Root="HKLM" Key="Software\Classes\Jance.Assoc.cfg\DefaultIcon" Type="string" Value="&quot;[#Path]&quot;,0" />
-        <RegistryValue Root="HKLM" Key="Software\Classes\Jance.Assoc.cfg\shell\open\command" Type="string" Value="&quot;[#Path]&quot; &quot;%1&quot;" KeyPath="yes" />
+        <RegistryValue Root="HKLM" Key="Software\Classes\Jance.Assoc.cfg\DefaultIcon" Type="string" Value="&quot;[INSTALLDIR]jance.exe&quot;,0" />
+        <RegistryValue Root="HKLM" Key="Software\Classes\Jance.Assoc.cfg\shell\open\command" Type="string" Value="&quot;[INSTALLDIR]jance.exe&quot; &quot;%1&quot;" KeyPath="yes" />
         <RegistryValue Root="HKLM" Key="Software\Classes\.cfg\OpenWithProgids" Name="Jance.Assoc.cfg" Type="string" Value="" />
         <RegistryValue Root="HKLM" Key="Software\Hxgh\Jance\Capabilities\FileAssociations" Name=".cfg" Type="string" Value="Jance.Assoc.cfg" />
       </Component>
       <Component Id="JanceAssoc_properties" Guid="*" Win64="$(var.JanceWin64)">
         <RegistryValue Root="HKLM" Key="Software\Classes\Jance.Assoc.properties" Type="string" Value="PROPERTIES file" />
-        <RegistryValue Root="HKLM" Key="Software\Classes\Jance.Assoc.properties\DefaultIcon" Type="string" Value="&quot;[#Path]&quot;,0" />
-        <RegistryValue Root="HKLM" Key="Software\Classes\Jance.Assoc.properties\shell\open\command" Type="string" Value="&quot;[#Path]&quot; &quot;%1&quot;" KeyPath="yes" />
+        <RegistryValue Root="HKLM" Key="Software\Classes\Jance.Assoc.properties\DefaultIcon" Type="string" Value="&quot;[INSTALLDIR]jance.exe&quot;,0" />
+        <RegistryValue Root="HKLM" Key="Software\Classes\Jance.Assoc.properties\shell\open\command" Type="string" Value="&quot;[INSTALLDIR]jance.exe&quot; &quot;%1&quot;" KeyPath="yes" />
         <RegistryValue Root="HKLM" Key="Software\Classes\.properties\OpenWithProgids" Name="Jance.Assoc.properties" Type="string" Value="" />
         <RegistryValue Root="HKLM" Key="Software\Hxgh\Jance\Capabilities\FileAssociations" Name=".properties" Type="string" Value="Jance.Assoc.properties" />
       </Component>
       <Component Id="JanceAssoc_jsonc" Guid="*" Win64="$(var.JanceWin64)">
         <RegistryValue Root="HKLM" Key="Software\Classes\Jance.Assoc.jsonc" Type="string" Value="JSONC file" />
-        <RegistryValue Root="HKLM" Key="Software\Classes\Jance.Assoc.jsonc\DefaultIcon" Type="string" Value="&quot;[#Path]&quot;,0" />
-        <RegistryValue Root="HKLM" Key="Software\Classes\Jance.Assoc.jsonc\shell\open\command" Type="string" Value="&quot;[#Path]&quot; &quot;%1&quot;" KeyPath="yes" />
+        <RegistryValue Root="HKLM" Key="Software\Classes\Jance.Assoc.jsonc\DefaultIcon" Type="string" Value="&quot;[INSTALLDIR]jance.exe&quot;,0" />
+        <RegistryValue Root="HKLM" Key="Software\Classes\Jance.Assoc.jsonc\shell\open\command" Type="string" Value="&quot;[INSTALLDIR]jance.exe&quot; &quot;%1&quot;" KeyPath="yes" />
         <RegistryValue Root="HKLM" Key="Software\Classes\.jsonc\OpenWithProgids" Name="Jance.Assoc.jsonc" Type="string" Value="" />
         <RegistryValue Root="HKLM" Key="Software\Hxgh\Jance\Capabilities\FileAssociations" Name=".jsonc" Type="string" Value="Jance.Assoc.jsonc" />
       </Component>
       <Component Id="JanceAssoc_json5" Guid="*" Win64="$(var.JanceWin64)">
         <RegistryValue Root="HKLM" Key="Software\Classes\Jance.Assoc.json5" Type="string" Value="JSON5 file" />
-        <RegistryValue Root="HKLM" Key="Software\Classes\Jance.Assoc.json5\DefaultIcon" Type="string" Value="&quot;[#Path]&quot;,0" />
-        <RegistryValue Root="HKLM" Key="Software\Classes\Jance.Assoc.json5\shell\open\command" Type="string" Value="&quot;[#Path]&quot; &quot;%1&quot;" KeyPath="yes" />
+        <RegistryValue Root="HKLM" Key="Software\Classes\Jance.Assoc.json5\DefaultIcon" Type="string" Value="&quot;[INSTALLDIR]jance.exe&quot;,0" />
+        <RegistryValue Root="HKLM" Key="Software\Classes\Jance.Assoc.json5\shell\open\command" Type="string" Value="&quot;[INSTALLDIR]jance.exe&quot; &quot;%1&quot;" KeyPath="yes" />
         <RegistryValue Root="HKLM" Key="Software\Classes\.json5\OpenWithProgids" Name="Jance.Assoc.json5" Type="string" Value="" />
         <RegistryValue Root="HKLM" Key="Software\Hxgh\Jance\Capabilities\FileAssociations" Name=".json5" Type="string" Value="Jance.Assoc.json5" />
       </Component>
       <Component Id="JanceAssoc_jsonl" Guid="*" Win64="$(var.JanceWin64)">
         <RegistryValue Root="HKLM" Key="Software\Classes\Jance.Assoc.jsonl" Type="string" Value="JSONL file" />
-        <RegistryValue Root="HKLM" Key="Software\Classes\Jance.Assoc.jsonl\DefaultIcon" Type="string" Value="&quot;[#Path]&quot;,0" />
-        <RegistryValue Root="HKLM" Key="Software\Classes\Jance.Assoc.jsonl\shell\open\command" Type="string" Value="&quot;[#Path]&quot; &quot;%1&quot;" KeyPath="yes" />
+        <RegistryValue Root="HKLM" Key="Software\Classes\Jance.Assoc.jsonl\DefaultIcon" Type="string" Value="&quot;[INSTALLDIR]jance.exe&quot;,0" />
+        <RegistryValue Root="HKLM" Key="Software\Classes\Jance.Assoc.jsonl\shell\open\command" Type="string" Value="&quot;[INSTALLDIR]jance.exe&quot; &quot;%1&quot;" KeyPath="yes" />
         <RegistryValue Root="HKLM" Key="Software\Classes\.jsonl\OpenWithProgids" Name="Jance.Assoc.jsonl" Type="string" Value="" />
         <RegistryValue Root="HKLM" Key="Software\Hxgh\Jance\Capabilities\FileAssociations" Name=".jsonl" Type="string" Value="Jance.Assoc.jsonl" />
       </Component>
       <Component Id="JanceAssoc_sql" Guid="*" Win64="$(var.JanceWin64)">
         <RegistryValue Root="HKLM" Key="Software\Classes\Jance.Assoc.sql" Type="string" Value="SQL file" />
-        <RegistryValue Root="HKLM" Key="Software\Classes\Jance.Assoc.sql\DefaultIcon" Type="string" Value="&quot;[#Path]&quot;,0" />
-        <RegistryValue Root="HKLM" Key="Software\Classes\Jance.Assoc.sql\shell\open\command" Type="string" Value="&quot;[#Path]&quot; &quot;%1&quot;" KeyPath="yes" />
+        <RegistryValue Root="HKLM" Key="Software\Classes\Jance.Assoc.sql\DefaultIcon" Type="string" Value="&quot;[INSTALLDIR]jance.exe&quot;,0" />
+        <RegistryValue Root="HKLM" Key="Software\Classes\Jance.Assoc.sql\shell\open\command" Type="string" Value="&quot;[INSTALLDIR]jance.exe&quot; &quot;%1&quot;" KeyPath="yes" />
         <RegistryValue Root="HKLM" Key="Software\Classes\.sql\OpenWithProgids" Name="Jance.Assoc.sql" Type="string" Value="" />
         <RegistryValue Root="HKLM" Key="Software\Hxgh\Jance\Capabilities\FileAssociations" Name=".sql" Type="string" Value="Jance.Assoc.sql" />
       </Component>
       <Component Id="JanceAssoc_graphql" Guid="*" Win64="$(var.JanceWin64)">
         <RegistryValue Root="HKLM" Key="Software\Classes\Jance.Assoc.graphql" Type="string" Value="GRAPHQL file" />
-        <RegistryValue Root="HKLM" Key="Software\Classes\Jance.Assoc.graphql\DefaultIcon" Type="string" Value="&quot;[#Path]&quot;,0" />
-        <RegistryValue Root="HKLM" Key="Software\Classes\Jance.Assoc.graphql\shell\open\command" Type="string" Value="&quot;[#Path]&quot; &quot;%1&quot;" KeyPath="yes" />
+        <RegistryValue Root="HKLM" Key="Software\Classes\Jance.Assoc.graphql\DefaultIcon" Type="string" Value="&quot;[INSTALLDIR]jance.exe&quot;,0" />
+        <RegistryValue Root="HKLM" Key="Software\Classes\Jance.Assoc.graphql\shell\open\command" Type="string" Value="&quot;[INSTALLDIR]jance.exe&quot; &quot;%1&quot;" KeyPath="yes" />
         <RegistryValue Root="HKLM" Key="Software\Classes\.graphql\OpenWithProgids" Name="Jance.Assoc.graphql" Type="string" Value="" />
         <RegistryValue Root="HKLM" Key="Software\Hxgh\Jance\Capabilities\FileAssociations" Name=".graphql" Type="string" Value="Jance.Assoc.graphql" />
       </Component>
       <Component Id="JanceAssoc_gql" Guid="*" Win64="$(var.JanceWin64)">
         <RegistryValue Root="HKLM" Key="Software\Classes\Jance.Assoc.gql" Type="string" Value="GQL file" />
-        <RegistryValue Root="HKLM" Key="Software\Classes\Jance.Assoc.gql\DefaultIcon" Type="string" Value="&quot;[#Path]&quot;,0" />
-        <RegistryValue Root="HKLM" Key="Software\Classes\Jance.Assoc.gql\shell\open\command" Type="string" Value="&quot;[#Path]&quot; &quot;%1&quot;" KeyPath="yes" />
+        <RegistryValue Root="HKLM" Key="Software\Classes\Jance.Assoc.gql\DefaultIcon" Type="string" Value="&quot;[INSTALLDIR]jance.exe&quot;,0" />
+        <RegistryValue Root="HKLM" Key="Software\Classes\Jance.Assoc.gql\shell\open\command" Type="string" Value="&quot;[INSTALLDIR]jance.exe&quot; &quot;%1&quot;" KeyPath="yes" />
         <RegistryValue Root="HKLM" Key="Software\Classes\.gql\OpenWithProgids" Name="Jance.Assoc.gql" Type="string" Value="" />
         <RegistryValue Root="HKLM" Key="Software\Hxgh\Jance\Capabilities\FileAssociations" Name=".gql" Type="string" Value="Jance.Assoc.gql" />
       </Component>
       <Component Id="JanceAssoc_proto" Guid="*" Win64="$(var.JanceWin64)">
         <RegistryValue Root="HKLM" Key="Software\Classes\Jance.Assoc.proto" Type="string" Value="PROTO file" />
-        <RegistryValue Root="HKLM" Key="Software\Classes\Jance.Assoc.proto\DefaultIcon" Type="string" Value="&quot;[#Path]&quot;,0" />
-        <RegistryValue Root="HKLM" Key="Software\Classes\Jance.Assoc.proto\shell\open\command" Type="string" Value="&quot;[#Path]&quot; &quot;%1&quot;" KeyPath="yes" />
+        <RegistryValue Root="HKLM" Key="Software\Classes\Jance.Assoc.proto\DefaultIcon" Type="string" Value="&quot;[INSTALLDIR]jance.exe&quot;,0" />
+        <RegistryValue Root="HKLM" Key="Software\Classes\Jance.Assoc.proto\shell\open\command" Type="string" Value="&quot;[INSTALLDIR]jance.exe&quot; &quot;%1&quot;" KeyPath="yes" />
         <RegistryValue Root="HKLM" Key="Software\Classes\.proto\OpenWithProgids" Name="Jance.Assoc.proto" Type="string" Value="" />
         <RegistryValue Root="HKLM" Key="Software\Hxgh\Jance\Capabilities\FileAssociations" Name=".proto" Type="string" Value="Jance.Assoc.proto" />
       </Component>
       <Component Id="JanceAssoc_prisma" Guid="*" Win64="$(var.JanceWin64)">
         <RegistryValue Root="HKLM" Key="Software\Classes\Jance.Assoc.prisma" Type="string" Value="PRISMA file" />
-        <RegistryValue Root="HKLM" Key="Software\Classes\Jance.Assoc.prisma\DefaultIcon" Type="string" Value="&quot;[#Path]&quot;,0" />
-        <RegistryValue Root="HKLM" Key="Software\Classes\Jance.Assoc.prisma\shell\open\command" Type="string" Value="&quot;[#Path]&quot; &quot;%1&quot;" KeyPath="yes" />
+        <RegistryValue Root="HKLM" Key="Software\Classes\Jance.Assoc.prisma\DefaultIcon" Type="string" Value="&quot;[INSTALLDIR]jance.exe&quot;,0" />
+        <RegistryValue Root="HKLM" Key="Software\Classes\Jance.Assoc.prisma\shell\open\command" Type="string" Value="&quot;[INSTALLDIR]jance.exe&quot; &quot;%1&quot;" KeyPath="yes" />
         <RegistryValue Root="HKLM" Key="Software\Classes\.prisma\OpenWithProgids" Name="Jance.Assoc.prisma" Type="string" Value="" />
         <RegistryValue Root="HKLM" Key="Software\Hxgh\Jance\Capabilities\FileAssociations" Name=".prisma" Type="string" Value="Jance.Assoc.prisma" />
       </Component>
       <Component Id="JanceAssoc_tf" Guid="*" Win64="$(var.JanceWin64)">
         <RegistryValue Root="HKLM" Key="Software\Classes\Jance.Assoc.tf" Type="string" Value="TF file" />
-        <RegistryValue Root="HKLM" Key="Software\Classes\Jance.Assoc.tf\DefaultIcon" Type="string" Value="&quot;[#Path]&quot;,0" />
-        <RegistryValue Root="HKLM" Key="Software\Classes\Jance.Assoc.tf\shell\open\command" Type="string" Value="&quot;[#Path]&quot; &quot;%1&quot;" KeyPath="yes" />
+        <RegistryValue Root="HKLM" Key="Software\Classes\Jance.Assoc.tf\DefaultIcon" Type="string" Value="&quot;[INSTALLDIR]jance.exe&quot;,0" />
+        <RegistryValue Root="HKLM" Key="Software\Classes\Jance.Assoc.tf\shell\open\command" Type="string" Value="&quot;[INSTALLDIR]jance.exe&quot; &quot;%1&quot;" KeyPath="yes" />
         <RegistryValue Root="HKLM" Key="Software\Classes\.tf\OpenWithProgids" Name="Jance.Assoc.tf" Type="string" Value="" />
         <RegistryValue Root="HKLM" Key="Software\Hxgh\Jance\Capabilities\FileAssociations" Name=".tf" Type="string" Value="Jance.Assoc.tf" />
       </Component>
       <Component Id="JanceAssoc_tfvars" Guid="*" Win64="$(var.JanceWin64)">
         <RegistryValue Root="HKLM" Key="Software\Classes\Jance.Assoc.tfvars" Type="string" Value="TFVARS file" />
-        <RegistryValue Root="HKLM" Key="Software\Classes\Jance.Assoc.tfvars\DefaultIcon" Type="string" Value="&quot;[#Path]&quot;,0" />
-        <RegistryValue Root="HKLM" Key="Software\Classes\Jance.Assoc.tfvars\shell\open\command" Type="string" Value="&quot;[#Path]&quot; &quot;%1&quot;" KeyPath="yes" />
+        <RegistryValue Root="HKLM" Key="Software\Classes\Jance.Assoc.tfvars\DefaultIcon" Type="string" Value="&quot;[INSTALLDIR]jance.exe&quot;,0" />
+        <RegistryValue Root="HKLM" Key="Software\Classes\Jance.Assoc.tfvars\shell\open\command" Type="string" Value="&quot;[INSTALLDIR]jance.exe&quot; &quot;%1&quot;" KeyPath="yes" />
         <RegistryValue Root="HKLM" Key="Software\Classes\.tfvars\OpenWithProgids" Name="Jance.Assoc.tfvars" Type="string" Value="" />
         <RegistryValue Root="HKLM" Key="Software\Hxgh\Jance\Capabilities\FileAssociations" Name=".tfvars" Type="string" Value="Jance.Assoc.tfvars" />
       </Component>
       <Component Id="JanceAssoc_hcl" Guid="*" Win64="$(var.JanceWin64)">
         <RegistryValue Root="HKLM" Key="Software\Classes\Jance.Assoc.hcl" Type="string" Value="HCL file" />
-        <RegistryValue Root="HKLM" Key="Software\Classes\Jance.Assoc.hcl\DefaultIcon" Type="string" Value="&quot;[#Path]&quot;,0" />
-        <RegistryValue Root="HKLM" Key="Software\Classes\Jance.Assoc.hcl\shell\open\command" Type="string" Value="&quot;[#Path]&quot; &quot;%1&quot;" KeyPath="yes" />
+        <RegistryValue Root="HKLM" Key="Software\Classes\Jance.Assoc.hcl\DefaultIcon" Type="string" Value="&quot;[INSTALLDIR]jance.exe&quot;,0" />
+        <RegistryValue Root="HKLM" Key="Software\Classes\Jance.Assoc.hcl\shell\open\command" Type="string" Value="&quot;[INSTALLDIR]jance.exe&quot; &quot;%1&quot;" KeyPath="yes" />
         <RegistryValue Root="HKLM" Key="Software\Classes\.hcl\OpenWithProgids" Name="Jance.Assoc.hcl" Type="string" Value="" />
         <RegistryValue Root="HKLM" Key="Software\Hxgh\Jance\Capabilities\FileAssociations" Name=".hcl" Type="string" Value="Jance.Assoc.hcl" />
       </Component>
       <Component Id="JanceAssoc_nix" Guid="*" Win64="$(var.JanceWin64)">
         <RegistryValue Root="HKLM" Key="Software\Classes\Jance.Assoc.nix" Type="string" Value="NIX file" />
-        <RegistryValue Root="HKLM" Key="Software\Classes\Jance.Assoc.nix\DefaultIcon" Type="string" Value="&quot;[#Path]&quot;,0" />
-        <RegistryValue Root="HKLM" Key="Software\Classes\Jance.Assoc.nix\shell\open\command" Type="string" Value="&quot;[#Path]&quot; &quot;%1&quot;" KeyPath="yes" />
+        <RegistryValue Root="HKLM" Key="Software\Classes\Jance.Assoc.nix\DefaultIcon" Type="string" Value="&quot;[INSTALLDIR]jance.exe&quot;,0" />
+        <RegistryValue Root="HKLM" Key="Software\Classes\Jance.Assoc.nix\shell\open\command" Type="string" Value="&quot;[INSTALLDIR]jance.exe&quot; &quot;%1&quot;" KeyPath="yes" />
         <RegistryValue Root="HKLM" Key="Software\Classes\.nix\OpenWithProgids" Name="Jance.Assoc.nix" Type="string" Value="" />
         <RegistryValue Root="HKLM" Key="Software\Hxgh\Jance\Capabilities\FileAssociations" Name=".nix" Type="string" Value="Jance.Assoc.nix" />
       </Component>
       <Component Id="JanceAssoc_cmake" Guid="*" Win64="$(var.JanceWin64)">
         <RegistryValue Root="HKLM" Key="Software\Classes\Jance.Assoc.cmake" Type="string" Value="CMAKE file" />
-        <RegistryValue Root="HKLM" Key="Software\Classes\Jance.Assoc.cmake\DefaultIcon" Type="string" Value="&quot;[#Path]&quot;,0" />
-        <RegistryValue Root="HKLM" Key="Software\Classes\Jance.Assoc.cmake\shell\open\command" Type="string" Value="&quot;[#Path]&quot; &quot;%1&quot;" KeyPath="yes" />
+        <RegistryValue Root="HKLM" Key="Software\Classes\Jance.Assoc.cmake\DefaultIcon" Type="string" Value="&quot;[INSTALLDIR]jance.exe&quot;,0" />
+        <RegistryValue Root="HKLM" Key="Software\Classes\Jance.Assoc.cmake\shell\open\command" Type="string" Value="&quot;[INSTALLDIR]jance.exe&quot; &quot;%1&quot;" KeyPath="yes" />
         <RegistryValue Root="HKLM" Key="Software\Classes\.cmake\OpenWithProgids" Name="Jance.Assoc.cmake" Type="string" Value="" />
         <RegistryValue Root="HKLM" Key="Software\Hxgh\Jance\Capabilities\FileAssociations" Name=".cmake" Type="string" Value="Jance.Assoc.cmake" />
       </Component>
       <Component Id="JanceAssoc_diff" Guid="*" Win64="$(var.JanceWin64)">
         <RegistryValue Root="HKLM" Key="Software\Classes\Jance.Assoc.diff" Type="string" Value="DIFF file" />
-        <RegistryValue Root="HKLM" Key="Software\Classes\Jance.Assoc.diff\DefaultIcon" Type="string" Value="&quot;[#Path]&quot;,0" />
-        <RegistryValue Root="HKLM" Key="Software\Classes\Jance.Assoc.diff\shell\open\command" Type="string" Value="&quot;[#Path]&quot; &quot;%1&quot;" KeyPath="yes" />
+        <RegistryValue Root="HKLM" Key="Software\Classes\Jance.Assoc.diff\DefaultIcon" Type="string" Value="&quot;[INSTALLDIR]jance.exe&quot;,0" />
+        <RegistryValue Root="HKLM" Key="Software\Classes\Jance.Assoc.diff\shell\open\command" Type="string" Value="&quot;[INSTALLDIR]jance.exe&quot; &quot;%1&quot;" KeyPath="yes" />
         <RegistryValue Root="HKLM" Key="Software\Classes\.diff\OpenWithProgids" Name="Jance.Assoc.diff" Type="string" Value="" />
         <RegistryValue Root="HKLM" Key="Software\Hxgh\Jance\Capabilities\FileAssociations" Name=".diff" Type="string" Value="Jance.Assoc.diff" />
       </Component>
       <Component Id="JanceAssoc_patch" Guid="*" Win64="$(var.JanceWin64)">
         <RegistryValue Root="HKLM" Key="Software\Classes\Jance.Assoc.patch" Type="string" Value="PATCH file" />
-        <RegistryValue Root="HKLM" Key="Software\Classes\Jance.Assoc.patch\DefaultIcon" Type="string" Value="&quot;[#Path]&quot;,0" />
-        <RegistryValue Root="HKLM" Key="Software\Classes\Jance.Assoc.patch\shell\open\command" Type="string" Value="&quot;[#Path]&quot; &quot;%1&quot;" KeyPath="yes" />
+        <RegistryValue Root="HKLM" Key="Software\Classes\Jance.Assoc.patch\DefaultIcon" Type="string" Value="&quot;[INSTALLDIR]jance.exe&quot;,0" />
+        <RegistryValue Root="HKLM" Key="Software\Classes\Jance.Assoc.patch\shell\open\command" Type="string" Value="&quot;[INSTALLDIR]jance.exe&quot; &quot;%1&quot;" KeyPath="yes" />
         <RegistryValue Root="HKLM" Key="Software\Classes\.patch\OpenWithProgids" Name="Jance.Assoc.patch" Type="string" Value="" />
         <RegistryValue Root="HKLM" Key="Software\Hxgh\Jance\Capabilities\FileAssociations" Name=".patch" Type="string" Value="Jance.Assoc.patch" />
       </Component>
       <Component Id="JanceAssoc_mmd" Guid="*" Win64="$(var.JanceWin64)">
         <RegistryValue Root="HKLM" Key="Software\Classes\Jance.Assoc.mmd" Type="string" Value="MMD file" />
-        <RegistryValue Root="HKLM" Key="Software\Classes\Jance.Assoc.mmd\DefaultIcon" Type="string" Value="&quot;[#Path]&quot;,0" />
-        <RegistryValue Root="HKLM" Key="Software\Classes\Jance.Assoc.mmd\shell\open\command" Type="string" Value="&quot;[#Path]&quot; &quot;%1&quot;" KeyPath="yes" />
+        <RegistryValue Root="HKLM" Key="Software\Classes\Jance.Assoc.mmd\DefaultIcon" Type="string" Value="&quot;[INSTALLDIR]jance.exe&quot;,0" />
+        <RegistryValue Root="HKLM" Key="Software\Classes\Jance.Assoc.mmd\shell\open\command" Type="string" Value="&quot;[INSTALLDIR]jance.exe&quot; &quot;%1&quot;" KeyPath="yes" />
         <RegistryValue Root="HKLM" Key="Software\Classes\.mmd\OpenWithProgids" Name="Jance.Assoc.mmd" Type="string" Value="" />
         <RegistryValue Root="HKLM" Key="Software\Hxgh\Jance\Capabilities\FileAssociations" Name=".mmd" Type="string" Value="Jance.Assoc.mmd" />
       </Component>
       <Component Id="JanceAssoc_mermaid" Guid="*" Win64="$(var.JanceWin64)">
         <RegistryValue Root="HKLM" Key="Software\Classes\Jance.Assoc.mermaid" Type="string" Value="MERMAID file" />
-        <RegistryValue Root="HKLM" Key="Software\Classes\Jance.Assoc.mermaid\DefaultIcon" Type="string" Value="&quot;[#Path]&quot;,0" />
-        <RegistryValue Root="HKLM" Key="Software\Classes\Jance.Assoc.mermaid\shell\open\command" Type="string" Value="&quot;[#Path]&quot; &quot;%1&quot;" KeyPath="yes" />
+        <RegistryValue Root="HKLM" Key="Software\Classes\Jance.Assoc.mermaid\DefaultIcon" Type="string" Value="&quot;[INSTALLDIR]jance.exe&quot;,0" />
+        <RegistryValue Root="HKLM" Key="Software\Classes\Jance.Assoc.mermaid\shell\open\command" Type="string" Value="&quot;[INSTALLDIR]jance.exe&quot; &quot;%1&quot;" KeyPath="yes" />
         <RegistryValue Root="HKLM" Key="Software\Classes\.mermaid\OpenWithProgids" Name="Jance.Assoc.mermaid" Type="string" Value="" />
         <RegistryValue Root="HKLM" Key="Software\Hxgh\Jance\Capabilities\FileAssociations" Name=".mermaid" Type="string" Value="Jance.Assoc.mermaid" />
       </Component>
       <Component Id="JanceAssoc_pdf" Guid="*" Win64="$(var.JanceWin64)">
         <RegistryValue Root="HKLM" Key="Software\Classes\Jance.Assoc.pdf" Type="string" Value="PDF document" />
-        <RegistryValue Root="HKLM" Key="Software\Classes\Jance.Assoc.pdf\DefaultIcon" Type="string" Value="&quot;[#Path]&quot;,0" />
-        <RegistryValue Root="HKLM" Key="Software\Classes\Jance.Assoc.pdf\shell\open\command" Type="string" Value="&quot;[#Path]&quot; &quot;%1&quot;" KeyPath="yes" />
+        <RegistryValue Root="HKLM" Key="Software\Classes\Jance.Assoc.pdf\DefaultIcon" Type="string" Value="&quot;[INSTALLDIR]jance.exe&quot;,0" />
+        <RegistryValue Root="HKLM" Key="Software\Classes\Jance.Assoc.pdf\shell\open\command" Type="string" Value="&quot;[INSTALLDIR]jance.exe&quot; &quot;%1&quot;" KeyPath="yes" />
         <RegistryValue Root="HKLM" Key="Software\Classes\.pdf\OpenWithProgids" Name="Jance.Assoc.pdf" Type="string" Value="" />
         <RegistryValue Root="HKLM" Key="Software\Hxgh\Jance\Capabilities\FileAssociations" Name=".pdf" Type="string" Value="Jance.Assoc.pdf" />
       </Component>
       <Component Id="JanceAssoc_docx" Guid="*" Win64="$(var.JanceWin64)">
         <RegistryValue Root="HKLM" Key="Software\Classes\Jance.Assoc.docx" Type="string" Value="Word document" />
-        <RegistryValue Root="HKLM" Key="Software\Classes\Jance.Assoc.docx\DefaultIcon" Type="string" Value="&quot;[#Path]&quot;,0" />
-        <RegistryValue Root="HKLM" Key="Software\Classes\Jance.Assoc.docx\shell\open\command" Type="string" Value="&quot;[#Path]&quot; &quot;%1&quot;" KeyPath="yes" />
+        <RegistryValue Root="HKLM" Key="Software\Classes\Jance.Assoc.docx\DefaultIcon" Type="string" Value="&quot;[INSTALLDIR]jance.exe&quot;,0" />
+        <RegistryValue Root="HKLM" Key="Software\Classes\Jance.Assoc.docx\shell\open\command" Type="string" Value="&quot;[INSTALLDIR]jance.exe&quot; &quot;%1&quot;" KeyPath="yes" />
         <RegistryValue Root="HKLM" Key="Software\Classes\.docx\OpenWithProgids" Name="Jance.Assoc.docx" Type="string" Value="" />
         <RegistryValue Root="HKLM" Key="Software\Hxgh\Jance\Capabilities\FileAssociations" Name=".docx" Type="string" Value="Jance.Assoc.docx" />
       </Component>
       <Component Id="JanceAssoc_xlsx" Guid="*" Win64="$(var.JanceWin64)">
         <RegistryValue Root="HKLM" Key="Software\Classes\Jance.Assoc.xlsx" Type="string" Value="Excel workbook" />
-        <RegistryValue Root="HKLM" Key="Software\Classes\Jance.Assoc.xlsx\DefaultIcon" Type="string" Value="&quot;[#Path]&quot;,0" />
-        <RegistryValue Root="HKLM" Key="Software\Classes\Jance.Assoc.xlsx\shell\open\command" Type="string" Value="&quot;[#Path]&quot; &quot;%1&quot;" KeyPath="yes" />
+        <RegistryValue Root="HKLM" Key="Software\Classes\Jance.Assoc.xlsx\DefaultIcon" Type="string" Value="&quot;[INSTALLDIR]jance.exe&quot;,0" />
+        <RegistryValue Root="HKLM" Key="Software\Classes\Jance.Assoc.xlsx\shell\open\command" Type="string" Value="&quot;[INSTALLDIR]jance.exe&quot; &quot;%1&quot;" KeyPath="yes" />
         <RegistryValue Root="HKLM" Key="Software\Classes\.xlsx\OpenWithProgids" Name="Jance.Assoc.xlsx" Type="string" Value="" />
         <RegistryValue Root="HKLM" Key="Software\Hxgh\Jance\Capabilities\FileAssociations" Name=".xlsx" Type="string" Value="Jance.Assoc.xlsx" />
       </Component>
       <Component Id="JanceAssoc_pptx" Guid="*" Win64="$(var.JanceWin64)">
         <RegistryValue Root="HKLM" Key="Software\Classes\Jance.Assoc.pptx" Type="string" Value="PowerPoint presentation" />
-        <RegistryValue Root="HKLM" Key="Software\Classes\Jance.Assoc.pptx\DefaultIcon" Type="string" Value="&quot;[#Path]&quot;,0" />
-        <RegistryValue Root="HKLM" Key="Software\Classes\Jance.Assoc.pptx\shell\open\command" Type="string" Value="&quot;[#Path]&quot; &quot;%1&quot;" KeyPath="yes" />
+        <RegistryValue Root="HKLM" Key="Software\Classes\Jance.Assoc.pptx\DefaultIcon" Type="string" Value="&quot;[INSTALLDIR]jance.exe&quot;,0" />
+        <RegistryValue Root="HKLM" Key="Software\Classes\Jance.Assoc.pptx\shell\open\command" Type="string" Value="&quot;[INSTALLDIR]jance.exe&quot; &quot;%1&quot;" KeyPath="yes" />
         <RegistryValue Root="HKLM" Key="Software\Classes\.pptx\OpenWithProgids" Name="Jance.Assoc.pptx" Type="string" Value="" />
         <RegistryValue Root="HKLM" Key="Software\Hxgh\Jance\Capabilities\FileAssociations" Name=".pptx" Type="string" Value="Jance.Assoc.pptx" />
       </Component>
       <Component Id="JanceAssoc_mp3" Guid="*" Win64="$(var.JanceWin64)">
         <RegistryValue Root="HKLM" Key="Software\Classes\Jance.Assoc.mp3" Type="string" Value="Audio file" />
-        <RegistryValue Root="HKLM" Key="Software\Classes\Jance.Assoc.mp3\DefaultIcon" Type="string" Value="&quot;[#Path]&quot;,0" />
-        <RegistryValue Root="HKLM" Key="Software\Classes\Jance.Assoc.mp3\shell\open\command" Type="string" Value="&quot;[#Path]&quot; &quot;%1&quot;" KeyPath="yes" />
+        <RegistryValue Root="HKLM" Key="Software\Classes\Jance.Assoc.mp3\DefaultIcon" Type="string" Value="&quot;[INSTALLDIR]jance.exe&quot;,0" />
+        <RegistryValue Root="HKLM" Key="Software\Classes\Jance.Assoc.mp3\shell\open\command" Type="string" Value="&quot;[INSTALLDIR]jance.exe&quot; &quot;%1&quot;" KeyPath="yes" />
         <RegistryValue Root="HKLM" Key="Software\Classes\.mp3\OpenWithProgids" Name="Jance.Assoc.mp3" Type="string" Value="" />
         <RegistryValue Root="HKLM" Key="Software\Hxgh\Jance\Capabilities\FileAssociations" Name=".mp3" Type="string" Value="Jance.Assoc.mp3" />
       </Component>
       <Component Id="JanceAssoc_wav" Guid="*" Win64="$(var.JanceWin64)">
         <RegistryValue Root="HKLM" Key="Software\Classes\Jance.Assoc.wav" Type="string" Value="Audio file" />
-        <RegistryValue Root="HKLM" Key="Software\Classes\Jance.Assoc.wav\DefaultIcon" Type="string" Value="&quot;[#Path]&quot;,0" />
-        <RegistryValue Root="HKLM" Key="Software\Classes\Jance.Assoc.wav\shell\open\command" Type="string" Value="&quot;[#Path]&quot; &quot;%1&quot;" KeyPath="yes" />
+        <RegistryValue Root="HKLM" Key="Software\Classes\Jance.Assoc.wav\DefaultIcon" Type="string" Value="&quot;[INSTALLDIR]jance.exe&quot;,0" />
+        <RegistryValue Root="HKLM" Key="Software\Classes\Jance.Assoc.wav\shell\open\command" Type="string" Value="&quot;[INSTALLDIR]jance.exe&quot; &quot;%1&quot;" KeyPath="yes" />
         <RegistryValue Root="HKLM" Key="Software\Classes\.wav\OpenWithProgids" Name="Jance.Assoc.wav" Type="string" Value="" />
         <RegistryValue Root="HKLM" Key="Software\Hxgh\Jance\Capabilities\FileAssociations" Name=".wav" Type="string" Value="Jance.Assoc.wav" />
       </Component>
       <Component Id="JanceAssoc_m4a" Guid="*" Win64="$(var.JanceWin64)">
         <RegistryValue Root="HKLM" Key="Software\Classes\Jance.Assoc.m4a" Type="string" Value="Audio file" />
-        <RegistryValue Root="HKLM" Key="Software\Classes\Jance.Assoc.m4a\DefaultIcon" Type="string" Value="&quot;[#Path]&quot;,0" />
-        <RegistryValue Root="HKLM" Key="Software\Classes\Jance.Assoc.m4a\shell\open\command" Type="string" Value="&quot;[#Path]&quot; &quot;%1&quot;" KeyPath="yes" />
+        <RegistryValue Root="HKLM" Key="Software\Classes\Jance.Assoc.m4a\DefaultIcon" Type="string" Value="&quot;[INSTALLDIR]jance.exe&quot;,0" />
+        <RegistryValue Root="HKLM" Key="Software\Classes\Jance.Assoc.m4a\shell\open\command" Type="string" Value="&quot;[INSTALLDIR]jance.exe&quot; &quot;%1&quot;" KeyPath="yes" />
         <RegistryValue Root="HKLM" Key="Software\Classes\.m4a\OpenWithProgids" Name="Jance.Assoc.m4a" Type="string" Value="" />
         <RegistryValue Root="HKLM" Key="Software\Hxgh\Jance\Capabilities\FileAssociations" Name=".m4a" Type="string" Value="Jance.Assoc.m4a" />
       </Component>
       <Component Id="JanceAssoc_aac" Guid="*" Win64="$(var.JanceWin64)">
         <RegistryValue Root="HKLM" Key="Software\Classes\Jance.Assoc.aac" Type="string" Value="Audio file" />
-        <RegistryValue Root="HKLM" Key="Software\Classes\Jance.Assoc.aac\DefaultIcon" Type="string" Value="&quot;[#Path]&quot;,0" />
-        <RegistryValue Root="HKLM" Key="Software\Classes\Jance.Assoc.aac\shell\open\command" Type="string" Value="&quot;[#Path]&quot; &quot;%1&quot;" KeyPath="yes" />
+        <RegistryValue Root="HKLM" Key="Software\Classes\Jance.Assoc.aac\DefaultIcon" Type="string" Value="&quot;[INSTALLDIR]jance.exe&quot;,0" />
+        <RegistryValue Root="HKLM" Key="Software\Classes\Jance.Assoc.aac\shell\open\command" Type="string" Value="&quot;[INSTALLDIR]jance.exe&quot; &quot;%1&quot;" KeyPath="yes" />
         <RegistryValue Root="HKLM" Key="Software\Classes\.aac\OpenWithProgids" Name="Jance.Assoc.aac" Type="string" Value="" />
         <RegistryValue Root="HKLM" Key="Software\Hxgh\Jance\Capabilities\FileAssociations" Name=".aac" Type="string" Value="Jance.Assoc.aac" />
       </Component>
       <Component Id="JanceAssoc_flac" Guid="*" Win64="$(var.JanceWin64)">
         <RegistryValue Root="HKLM" Key="Software\Classes\Jance.Assoc.flac" Type="string" Value="Audio file" />
-        <RegistryValue Root="HKLM" Key="Software\Classes\Jance.Assoc.flac\DefaultIcon" Type="string" Value="&quot;[#Path]&quot;,0" />
-        <RegistryValue Root="HKLM" Key="Software\Classes\Jance.Assoc.flac\shell\open\command" Type="string" Value="&quot;[#Path]&quot; &quot;%1&quot;" KeyPath="yes" />
+        <RegistryValue Root="HKLM" Key="Software\Classes\Jance.Assoc.flac\DefaultIcon" Type="string" Value="&quot;[INSTALLDIR]jance.exe&quot;,0" />
+        <RegistryValue Root="HKLM" Key="Software\Classes\Jance.Assoc.flac\shell\open\command" Type="string" Value="&quot;[INSTALLDIR]jance.exe&quot; &quot;%1&quot;" KeyPath="yes" />
         <RegistryValue Root="HKLM" Key="Software\Classes\.flac\OpenWithProgids" Name="Jance.Assoc.flac" Type="string" Value="" />
         <RegistryValue Root="HKLM" Key="Software\Hxgh\Jance\Capabilities\FileAssociations" Name=".flac" Type="string" Value="Jance.Assoc.flac" />
       </Component>
       <Component Id="JanceAssoc_ogg" Guid="*" Win64="$(var.JanceWin64)">
         <RegistryValue Root="HKLM" Key="Software\Classes\Jance.Assoc.ogg" Type="string" Value="Audio file" />
-        <RegistryValue Root="HKLM" Key="Software\Classes\Jance.Assoc.ogg\DefaultIcon" Type="string" Value="&quot;[#Path]&quot;,0" />
-        <RegistryValue Root="HKLM" Key="Software\Classes\Jance.Assoc.ogg\shell\open\command" Type="string" Value="&quot;[#Path]&quot; &quot;%1&quot;" KeyPath="yes" />
+        <RegistryValue Root="HKLM" Key="Software\Classes\Jance.Assoc.ogg\DefaultIcon" Type="string" Value="&quot;[INSTALLDIR]jance.exe&quot;,0" />
+        <RegistryValue Root="HKLM" Key="Software\Classes\Jance.Assoc.ogg\shell\open\command" Type="string" Value="&quot;[INSTALLDIR]jance.exe&quot; &quot;%1&quot;" KeyPath="yes" />
         <RegistryValue Root="HKLM" Key="Software\Classes\.ogg\OpenWithProgids" Name="Jance.Assoc.ogg" Type="string" Value="" />
         <RegistryValue Root="HKLM" Key="Software\Hxgh\Jance\Capabilities\FileAssociations" Name=".ogg" Type="string" Value="Jance.Assoc.ogg" />
       </Component>
       <Component Id="JanceAssoc_opus" Guid="*" Win64="$(var.JanceWin64)">
         <RegistryValue Root="HKLM" Key="Software\Classes\Jance.Assoc.opus" Type="string" Value="Audio file" />
-        <RegistryValue Root="HKLM" Key="Software\Classes\Jance.Assoc.opus\DefaultIcon" Type="string" Value="&quot;[#Path]&quot;,0" />
-        <RegistryValue Root="HKLM" Key="Software\Classes\Jance.Assoc.opus\shell\open\command" Type="string" Value="&quot;[#Path]&quot; &quot;%1&quot;" KeyPath="yes" />
+        <RegistryValue Root="HKLM" Key="Software\Classes\Jance.Assoc.opus\DefaultIcon" Type="string" Value="&quot;[INSTALLDIR]jance.exe&quot;,0" />
+        <RegistryValue Root="HKLM" Key="Software\Classes\Jance.Assoc.opus\shell\open\command" Type="string" Value="&quot;[INSTALLDIR]jance.exe&quot; &quot;%1&quot;" KeyPath="yes" />
         <RegistryValue Root="HKLM" Key="Software\Classes\.opus\OpenWithProgids" Name="Jance.Assoc.opus" Type="string" Value="" />
         <RegistryValue Root="HKLM" Key="Software\Hxgh\Jance\Capabilities\FileAssociations" Name=".opus" Type="string" Value="Jance.Assoc.opus" />
       </Component>
       <Component Id="JanceAssoc_aiff" Guid="*" Win64="$(var.JanceWin64)">
         <RegistryValue Root="HKLM" Key="Software\Classes\Jance.Assoc.aiff" Type="string" Value="Audio file" />
-        <RegistryValue Root="HKLM" Key="Software\Classes\Jance.Assoc.aiff\DefaultIcon" Type="string" Value="&quot;[#Path]&quot;,0" />
-        <RegistryValue Root="HKLM" Key="Software\Classes\Jance.Assoc.aiff\shell\open\command" Type="string" Value="&quot;[#Path]&quot; &quot;%1&quot;" KeyPath="yes" />
+        <RegistryValue Root="HKLM" Key="Software\Classes\Jance.Assoc.aiff\DefaultIcon" Type="string" Value="&quot;[INSTALLDIR]jance.exe&quot;,0" />
+        <RegistryValue Root="HKLM" Key="Software\Classes\Jance.Assoc.aiff\shell\open\command" Type="string" Value="&quot;[INSTALLDIR]jance.exe&quot; &quot;%1&quot;" KeyPath="yes" />
         <RegistryValue Root="HKLM" Key="Software\Classes\.aiff\OpenWithProgids" Name="Jance.Assoc.aiff" Type="string" Value="" />
         <RegistryValue Root="HKLM" Key="Software\Hxgh\Jance\Capabilities\FileAssociations" Name=".aiff" Type="string" Value="Jance.Assoc.aiff" />
       </Component>
       <Component Id="JanceAssoc_mp4" Guid="*" Win64="$(var.JanceWin64)">
         <RegistryValue Root="HKLM" Key="Software\Classes\Jance.Assoc.mp4" Type="string" Value="Video file" />
-        <RegistryValue Root="HKLM" Key="Software\Classes\Jance.Assoc.mp4\DefaultIcon" Type="string" Value="&quot;[#Path]&quot;,0" />
-        <RegistryValue Root="HKLM" Key="Software\Classes\Jance.Assoc.mp4\shell\open\command" Type="string" Value="&quot;[#Path]&quot; &quot;%1&quot;" KeyPath="yes" />
+        <RegistryValue Root="HKLM" Key="Software\Classes\Jance.Assoc.mp4\DefaultIcon" Type="string" Value="&quot;[INSTALLDIR]jance.exe&quot;,0" />
+        <RegistryValue Root="HKLM" Key="Software\Classes\Jance.Assoc.mp4\shell\open\command" Type="string" Value="&quot;[INSTALLDIR]jance.exe&quot; &quot;%1&quot;" KeyPath="yes" />
         <RegistryValue Root="HKLM" Key="Software\Classes\.mp4\OpenWithProgids" Name="Jance.Assoc.mp4" Type="string" Value="" />
         <RegistryValue Root="HKLM" Key="Software\Hxgh\Jance\Capabilities\FileAssociations" Name=".mp4" Type="string" Value="Jance.Assoc.mp4" />
       </Component>
       <Component Id="JanceAssoc_mov" Guid="*" Win64="$(var.JanceWin64)">
         <RegistryValue Root="HKLM" Key="Software\Classes\Jance.Assoc.mov" Type="string" Value="Video file" />
-        <RegistryValue Root="HKLM" Key="Software\Classes\Jance.Assoc.mov\DefaultIcon" Type="string" Value="&quot;[#Path]&quot;,0" />
-        <RegistryValue Root="HKLM" Key="Software\Classes\Jance.Assoc.mov\shell\open\command" Type="string" Value="&quot;[#Path]&quot; &quot;%1&quot;" KeyPath="yes" />
+        <RegistryValue Root="HKLM" Key="Software\Classes\Jance.Assoc.mov\DefaultIcon" Type="string" Value="&quot;[INSTALLDIR]jance.exe&quot;,0" />
+        <RegistryValue Root="HKLM" Key="Software\Classes\Jance.Assoc.mov\shell\open\command" Type="string" Value="&quot;[INSTALLDIR]jance.exe&quot; &quot;%1&quot;" KeyPath="yes" />
         <RegistryValue Root="HKLM" Key="Software\Classes\.mov\OpenWithProgids" Name="Jance.Assoc.mov" Type="string" Value="" />
         <RegistryValue Root="HKLM" Key="Software\Hxgh\Jance\Capabilities\FileAssociations" Name=".mov" Type="string" Value="Jance.Assoc.mov" />
       </Component>
       <Component Id="JanceAssoc_webm" Guid="*" Win64="$(var.JanceWin64)">
         <RegistryValue Root="HKLM" Key="Software\Classes\Jance.Assoc.webm" Type="string" Value="Video file" />
-        <RegistryValue Root="HKLM" Key="Software\Classes\Jance.Assoc.webm\DefaultIcon" Type="string" Value="&quot;[#Path]&quot;,0" />
-        <RegistryValue Root="HKLM" Key="Software\Classes\Jance.Assoc.webm\shell\open\command" Type="string" Value="&quot;[#Path]&quot; &quot;%1&quot;" KeyPath="yes" />
+        <RegistryValue Root="HKLM" Key="Software\Classes\Jance.Assoc.webm\DefaultIcon" Type="string" Value="&quot;[INSTALLDIR]jance.exe&quot;,0" />
+        <RegistryValue Root="HKLM" Key="Software\Classes\Jance.Assoc.webm\shell\open\command" Type="string" Value="&quot;[INSTALLDIR]jance.exe&quot; &quot;%1&quot;" KeyPath="yes" />
         <RegistryValue Root="HKLM" Key="Software\Classes\.webm\OpenWithProgids" Name="Jance.Assoc.webm" Type="string" Value="" />
         <RegistryValue Root="HKLM" Key="Software\Hxgh\Jance\Capabilities\FileAssociations" Name=".webm" Type="string" Value="Jance.Assoc.webm" />
       </Component>
       <Component Id="JanceAssoc_m4v" Guid="*" Win64="$(var.JanceWin64)">
         <RegistryValue Root="HKLM" Key="Software\Classes\Jance.Assoc.m4v" Type="string" Value="Video file" />
-        <RegistryValue Root="HKLM" Key="Software\Classes\Jance.Assoc.m4v\DefaultIcon" Type="string" Value="&quot;[#Path]&quot;,0" />
-        <RegistryValue Root="HKLM" Key="Software\Classes\Jance.Assoc.m4v\shell\open\command" Type="string" Value="&quot;[#Path]&quot; &quot;%1&quot;" KeyPath="yes" />
+        <RegistryValue Root="HKLM" Key="Software\Classes\Jance.Assoc.m4v\DefaultIcon" Type="string" Value="&quot;[INSTALLDIR]jance.exe&quot;,0" />
+        <RegistryValue Root="HKLM" Key="Software\Classes\Jance.Assoc.m4v\shell\open\command" Type="string" Value="&quot;[INSTALLDIR]jance.exe&quot; &quot;%1&quot;" KeyPath="yes" />
         <RegistryValue Root="HKLM" Key="Software\Classes\.m4v\OpenWithProgids" Name="Jance.Assoc.m4v" Type="string" Value="" />
         <RegistryValue Root="HKLM" Key="Software\Hxgh\Jance\Capabilities\FileAssociations" Name=".m4v" Type="string" Value="Jance.Assoc.m4v" />
       </Component>
       <Component Id="JanceAssoc_png" Guid="*" Win64="$(var.JanceWin64)">
         <RegistryValue Root="HKLM" Key="Software\Classes\Jance.Assoc.png" Type="string" Value="Image file" />
-        <RegistryValue Root="HKLM" Key="Software\Classes\Jance.Assoc.png\DefaultIcon" Type="string" Value="&quot;[#Path]&quot;,0" />
-        <RegistryValue Root="HKLM" Key="Software\Classes\Jance.Assoc.png\shell\open\command" Type="string" Value="&quot;[#Path]&quot; &quot;%1&quot;" KeyPath="yes" />
+        <RegistryValue Root="HKLM" Key="Software\Classes\Jance.Assoc.png\DefaultIcon" Type="string" Value="&quot;[INSTALLDIR]jance.exe&quot;,0" />
+        <RegistryValue Root="HKLM" Key="Software\Classes\Jance.Assoc.png\shell\open\command" Type="string" Value="&quot;[INSTALLDIR]jance.exe&quot; &quot;%1&quot;" KeyPath="yes" />
         <RegistryValue Root="HKLM" Key="Software\Classes\.png\OpenWithProgids" Name="Jance.Assoc.png" Type="string" Value="" />
         <RegistryValue Root="HKLM" Key="Software\Hxgh\Jance\Capabilities\FileAssociations" Name=".png" Type="string" Value="Jance.Assoc.png" />
       </Component>
       <Component Id="JanceAssoc_jpg" Guid="*" Win64="$(var.JanceWin64)">
         <RegistryValue Root="HKLM" Key="Software\Classes\Jance.Assoc.jpg" Type="string" Value="Image file" />
-        <RegistryValue Root="HKLM" Key="Software\Classes\Jance.Assoc.jpg\DefaultIcon" Type="string" Value="&quot;[#Path]&quot;,0" />
-        <RegistryValue Root="HKLM" Key="Software\Classes\Jance.Assoc.jpg\shell\open\command" Type="string" Value="&quot;[#Path]&quot; &quot;%1&quot;" KeyPath="yes" />
+        <RegistryValue Root="HKLM" Key="Software\Classes\Jance.Assoc.jpg\DefaultIcon" Type="string" Value="&quot;[INSTALLDIR]jance.exe&quot;,0" />
+        <RegistryValue Root="HKLM" Key="Software\Classes\Jance.Assoc.jpg\shell\open\command" Type="string" Value="&quot;[INSTALLDIR]jance.exe&quot; &quot;%1&quot;" KeyPath="yes" />
         <RegistryValue Root="HKLM" Key="Software\Classes\.jpg\OpenWithProgids" Name="Jance.Assoc.jpg" Type="string" Value="" />
         <RegistryValue Root="HKLM" Key="Software\Hxgh\Jance\Capabilities\FileAssociations" Name=".jpg" Type="string" Value="Jance.Assoc.jpg" />
       </Component>
       <Component Id="JanceAssoc_jpeg" Guid="*" Win64="$(var.JanceWin64)">
         <RegistryValue Root="HKLM" Key="Software\Classes\Jance.Assoc.jpeg" Type="string" Value="Image file" />
-        <RegistryValue Root="HKLM" Key="Software\Classes\Jance.Assoc.jpeg\DefaultIcon" Type="string" Value="&quot;[#Path]&quot;,0" />
-        <RegistryValue Root="HKLM" Key="Software\Classes\Jance.Assoc.jpeg\shell\open\command" Type="string" Value="&quot;[#Path]&quot; &quot;%1&quot;" KeyPath="yes" />
+        <RegistryValue Root="HKLM" Key="Software\Classes\Jance.Assoc.jpeg\DefaultIcon" Type="string" Value="&quot;[INSTALLDIR]jance.exe&quot;,0" />
+        <RegistryValue Root="HKLM" Key="Software\Classes\Jance.Assoc.jpeg\shell\open\command" Type="string" Value="&quot;[INSTALLDIR]jance.exe&quot; &quot;%1&quot;" KeyPath="yes" />
         <RegistryValue Root="HKLM" Key="Software\Classes\.jpeg\OpenWithProgids" Name="Jance.Assoc.jpeg" Type="string" Value="" />
         <RegistryValue Root="HKLM" Key="Software\Hxgh\Jance\Capabilities\FileAssociations" Name=".jpeg" Type="string" Value="Jance.Assoc.jpeg" />
       </Component>
       <Component Id="JanceAssoc_webp" Guid="*" Win64="$(var.JanceWin64)">
         <RegistryValue Root="HKLM" Key="Software\Classes\Jance.Assoc.webp" Type="string" Value="Image file" />
-        <RegistryValue Root="HKLM" Key="Software\Classes\Jance.Assoc.webp\DefaultIcon" Type="string" Value="&quot;[#Path]&quot;,0" />
-        <RegistryValue Root="HKLM" Key="Software\Classes\Jance.Assoc.webp\shell\open\command" Type="string" Value="&quot;[#Path]&quot; &quot;%1&quot;" KeyPath="yes" />
+        <RegistryValue Root="HKLM" Key="Software\Classes\Jance.Assoc.webp\DefaultIcon" Type="string" Value="&quot;[INSTALLDIR]jance.exe&quot;,0" />
+        <RegistryValue Root="HKLM" Key="Software\Classes\Jance.Assoc.webp\shell\open\command" Type="string" Value="&quot;[INSTALLDIR]jance.exe&quot; &quot;%1&quot;" KeyPath="yes" />
         <RegistryValue Root="HKLM" Key="Software\Classes\.webp\OpenWithProgids" Name="Jance.Assoc.webp" Type="string" Value="" />
         <RegistryValue Root="HKLM" Key="Software\Hxgh\Jance\Capabilities\FileAssociations" Name=".webp" Type="string" Value="Jance.Assoc.webp" />
       </Component>
       <Component Id="JanceAssoc_gif" Guid="*" Win64="$(var.JanceWin64)">
         <RegistryValue Root="HKLM" Key="Software\Classes\Jance.Assoc.gif" Type="string" Value="Image file" />
-        <RegistryValue Root="HKLM" Key="Software\Classes\Jance.Assoc.gif\DefaultIcon" Type="string" Value="&quot;[#Path]&quot;,0" />
-        <RegistryValue Root="HKLM" Key="Software\Classes\Jance.Assoc.gif\shell\open\command" Type="string" Value="&quot;[#Path]&quot; &quot;%1&quot;" KeyPath="yes" />
+        <RegistryValue Root="HKLM" Key="Software\Classes\Jance.Assoc.gif\DefaultIcon" Type="string" Value="&quot;[INSTALLDIR]jance.exe&quot;,0" />
+        <RegistryValue Root="HKLM" Key="Software\Classes\Jance.Assoc.gif\shell\open\command" Type="string" Value="&quot;[INSTALLDIR]jance.exe&quot; &quot;%1&quot;" KeyPath="yes" />
         <RegistryValue Root="HKLM" Key="Software\Classes\.gif\OpenWithProgids" Name="Jance.Assoc.gif" Type="string" Value="" />
         <RegistryValue Root="HKLM" Key="Software\Hxgh\Jance\Capabilities\FileAssociations" Name=".gif" Type="string" Value="Jance.Assoc.gif" />
       </Component>

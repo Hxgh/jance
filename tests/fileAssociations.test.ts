@@ -87,12 +87,14 @@ test("Windows NSIS templates never hijack extension defaults, touch UserChoice, 
   assert.doesNotMatch(generated, /DeleteRegKey\s+HKCU\s+"Software\\Classes\\\.\$\{EXT\}"/);
 });
 
-test("Windows WiX fragment uses non-advertised HKLM candidates with [#Path] and independent Win64 variable", () => {
+test("Windows WiX fragment uses non-advertised HKLM candidates with [INSTALLDIR]jance.exe and independent Win64 variable", () => {
   const wxs = read("src-tauri/windows/wix/file-associations.wxs");
   assert.match(wxs, /<\?define JanceWin64=/);
   assert.doesNotMatch(wxs, /\$\(var\.Win64\)/);
   assert.doesNotMatch(wxs, /\[!Path\]/);
-  assert.match(wxs, /\[#Path\]/);
+  // Cross-feature [#Path] fails WiX ICE69 because componentGroupRefs are attached to Feature External.
+  assert.doesNotMatch(wxs, /\[#Path\]/);
+  assert.match(wxs, /\[INSTALLDIR\]jance\.exe/);
   assert.doesNotMatch(wxs, /Advertise\s*=/);
   assert.doesNotMatch(wxs, /<Extension\b/);
   assert.doesNotMatch(wxs, /ForceDeleteOnUninstall|RemoveRegistryKey/);
