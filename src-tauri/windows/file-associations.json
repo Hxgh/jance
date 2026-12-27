@@ -1,6 +1,7 @@
 {
   "schemaVersion": 1,
   "legacyVersion": "0.6.2",
+  "brokenRegistrationVersion": "0.6.2",
   "progIdPrefix": "Jance.Assoc.",
   "capabilitiesKey": "Software\\Hxgh\\Jance\\Capabilities",
   "legacyCompatKey": "Software\\Hxgh\\Jance\\LegacyCompat",

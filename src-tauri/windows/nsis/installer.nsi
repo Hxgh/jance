@@ -1,8 +1,8 @@
 ; Based on tauri-bundler installer.nsi from tauri-cli-v2.13.1.
 ; Local changes: include Jance Windows file-associations.nsh and reinstall.nsh,
-; remove built-in APP_ASSOCIATE/APP_UNASSOCIATE blocks, snapshot/repair legacy
-; associations before overwriting UNINSTKEY, register candidate-only associations,
-; and unregister owned entries on real uninstall.
+; remove built-in APP_ASSOCIATE/APP_UNASSOCIATE blocks, validate old install dir,
+; run controlled migration after copying binaries and before overwriting UNINSTKEY,
+; register candidate-only associations, and unregister owned entries safely.
 Target {{installer_target}}
 Unicode {{unicode}}
 ManifestDPIAware true
@@ -410,14 +410,17 @@ Var InstalledDirCount
 Section Install
   SetOutPath $INSTDIR
 
-  Call JanceSnapshotAssociations
-  Call JanceRepairAssociations
+  Call JanceInitOldInstall
 
   !ifmacrodef NSIS_HOOK_PREINSTALL
     !insertmacro NSIS_HOOK_PREINSTALL
   !endif
 
   !insertmacro CheckIfAppIsRunning "$INSTDIR\${MAINBINARYNAME}.exe" "${PRODUCTNAME}"
+  ${If} $JanceHasValidOldDir == "1"
+  ${AndIf} $JanceOldDir != $INSTDIR
+    !insertmacro CheckIfAppIsRunning "$JanceOldDir\$JanceOldBinary" "${PRODUCTNAME}"
+  ${EndIf}
 
   ; Copy main executable
   File "${MAINBINARYSRCPATH}"
@@ -447,6 +450,9 @@ Section Install
 
   ; Create uninstaller
   WriteUninstaller "$INSTDIR\uninstall.exe"
+
+  ; Migrate legacy/broken file associations before overwriting UNINSTKEY metadata.
+  Call JanceMigrateAssociations
 
   ; Save $INSTDIR in registry for future installations
   WriteRegStr SHCTX "${MANUPRODUCTKEY}" "" $INSTDIR
@@ -659,7 +665,9 @@ Section Uninstall
   ${If} $DeleteAppDataCheckboxState = 1
   ${AndIf} $UpdateMode <> 1
     ; Clear the install location $INSTDIR from registry
-    DeleteRegKey SHCTX "${MANUPRODUCTKEY}"
+    ; Clear only the saved install location; keep Capabilities/LegacyCompat ownership checks intact.
+    DeleteRegValue SHCTX "${MANUPRODUCTKEY}" ""
+    DeleteRegKey `/ifempty` SHCTX "${MANUPRODUCTKEY}"
     DeleteRegKey /ifempty SHCTX "${MANUKEY}"
 
     ; Clear the install language from registry
@@ -710,11 +718,9 @@ Function RestorePreviousInstallLocation
 FunctionEnd
 
 Function GetPreviousInstallLocation
-  ; The registered uninstaller path does not depend on the publisher, which may
-  ; have changed since the previous installation. Strip its surrounding quotes.
-  ReadRegStr $PreviousInstallDir SHCTX "${UNINSTKEY}" "UninstallString"
-  StrCpy $PreviousInstallDir $PreviousInstallDir -1 1
-  ${GetParent} $PreviousInstallDir $PreviousInstallDir
+  ; Reuse the validated parser (handles quoted and unquoted paths without corrupting them).
+  Call JanceInitOldInstall
+  StrCpy $PreviousInstallDir "$JanceOldDir"
 FunctionEnd
 
 Function Skip

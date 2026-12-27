@@ -1,7 +1,8 @@
 ; Based on tauri-bundler includes/pages/reinstall.nsh from tauri-cli-v2.13.1.
-; Local changes: snapshot legacy NSIS file associations before invoking the old
-; uninstaller, skip the old uninstaller on third-party group ownership conflicts,
-; repair owned associations immediately after uninstall succeeds, and reset flags on Abort.
+; Local changes: never invoke destructive legacy (<= 0.6.1) or unknown NSIS
+; uninstallers, handle PassiveMode before reading dialog controls, cross-validate
+; old install directories before running verified uninstallers with unquoted _?=,
+; capture pre-uninstall metadata for controlled migration, and reset flags on Abort.
 ; Custom page asking the user whether to reinstall or uninstall,
 ; only shown if a previous installation was detected.
 ;
@@ -202,16 +203,25 @@ Function PageReinstallUpdateSelection
 FunctionEnd
 
 Function PageLeaveReinstall
+  ; In update mode, always proceeds without uninstalling
+  ${If} $UpdateMode = 1
+    Goto reinst_done
+  ${EndIf}
+
+  ; In passive mode, dialog controls were never created; use controlled in-place upgrade
+  ; for NSIS installs and preserve WiX migration when detected.
+  ${If} $PassiveMode = 1
+    ${If} $WixUninstallKey != ""
+      Goto reinst_uninstall
+    ${EndIf}
+    Goto reinst_done
+  ${EndIf}
+
   ${NSD_GetState} $ReinstallFirstOption $ReinstallSelection
 
   ; If migrating from Wix, always uninstall
   ${If} $WixUninstallKey != ""
     Goto reinst_uninstall
-  ${EndIf}
-
-  ; In update mode, always proceeds without uninstalling
-  ${If} $UpdateMode = 1
-    Goto reinst_done
   ${EndIf}
 
   ${If} $VersionCompareResult = 0  ; Same version, proceed
@@ -235,24 +245,29 @@ Function PageLeaveReinstall
   ${EndIf}
 
   reinst_uninstall:
-    HideWindow
-    ClearErrors
-
-    ${If} $WixUninstallKey != ""
-      ReadRegStr $UninstallCommand HKLM "$WixUninstallKey" "UninstallString"
-      ExecWait '$UninstallCommand' $UninstallExitCode
-    ${Else}
-      Call GetPreviousInstallLocation
-      Call JanceSnapshotAssociations
-      ${If} $JanceGroupConflict == "1"
+    ${If} $WixUninstallKey == ""
+      ; Inspect old installation metadata before hiding the GUI.
+      Call JanceInitOldInstall
+      ; Never run destructive legacy (<= 0.6.1) or unverified uninstallers; use controlled in-place migration.
+      ${If} $JanceHasValidOldDir != "1"
+      ${OrIfNot} ${FileExists} "$JanceOldDir\uninstall.exe"
         ClearErrors
         Goto reinst_done
       ${EndIf}
+      ${If} $JanceOldVersionKind != "broken062"
+      ${AndIf} $JanceOldVersionKind != "current"
+        ClearErrors
+        Goto reinst_done
+      ${EndIf}
+      StrCpy $PreviousInstallDir "$JanceOldDir"
+      HideWindow
       ClearErrors
-      ReadRegStr $UninstallCommand SHCTX "${UNINSTKEY}" "UninstallString"
-      ${IfThen} $UpdateMode = 1 ${|} StrCpy $UninstallCommand "$UninstallCommand /UPDATE" ${|} ; append /UPDATE
-      ${IfThen} $PassiveMode = 1 ${|} StrCpy $UninstallCommand "$UninstallCommand /P" ${|} ; append /P
-      StrCpy $UninstallCommand "$UninstallCommand _?=$PreviousInstallDir" ; append uninstall directory
+      StrCpy $UninstallCommand "$\"$JanceOldDir\uninstall.exe$\" _?=$JanceOldDir"
+      ExecWait '$UninstallCommand' $UninstallExitCode
+    ${Else}
+      HideWindow
+      ClearErrors
+      ReadRegStr $UninstallCommand HKLM "$WixUninstallKey" "UninstallString"
       ExecWait '$UninstallCommand' $UninstallExitCode
     ${EndIf}
 
@@ -260,36 +275,36 @@ Function PageLeaveReinstall
 
     ${IfThen} ${Errors} ${|} StrCpy $UninstallExitCode 2 ${|} ; ExecWait failed, set fake exit code
 
-    ${If} $UninstallExitCode <> 0
-    ${OrIf} ${FileExists} "$INSTDIR\${MAINBINARYNAME}.exe"
-      ; User cancelled wix uninstaller? return to select un/reinstall page
-      ${If} $WixUninstallKey != ""
-      ${AndIf} $UninstallExitCode = 1602
+    ${If} $WixUninstallKey != ""
+      ${If} $UninstallExitCode <> 0
+      ${OrIf} ${FileExists} "$INSTDIR\${MAINBINARYNAME}.exe"
+        ; User cancelled wix uninstaller? return to select un/reinstall page
+        ${If} $UninstallExitCode = 1602
+          Abort
+        ${EndIf}
+        MessageBox MB_ICONEXCLAMATION "$(unableToUninstall)"
+        Abort
+      ${EndIf}
+    ${Else}
+      ${If} $UninstallExitCode <> 0
+      ${OrIf} ${FileExists} "$JanceOldDir\$JanceOldBinary"
+        ; User cancelled NSIS uninstaller? return to select un/reinstall page
+        ${If} $UninstallExitCode = 1
+          StrCpy $JanceOldInfoLoaded ""
+          Abort
+        ${EndIf}
+        MessageBox MB_ICONEXCLAMATION "$(unableToUninstall)"
+        StrCpy $JanceOldInfoLoaded ""
         Abort
       ${EndIf}
 
-      ; User cancelled NSIS uninstaller? return to select un/reinstall page
-      ${If} $UninstallExitCode = 1
-        StrCpy $JanceAssocSnapshotted ""
-        StrCpy $JanceAssocRepaired ""
-        Abort
+      ; The NSIS uninstaller was run in place (`_?=`), so it cannot delete itself
+      ; and the install directory, clean them up here once the uninstall succeeded.
+      ; Section Install runs JanceMigrateAssociations using the pre-uninstall metadata.
+      ${If} $JanceOldDir != ""
+        Delete "$JanceOldDir\uninstall.exe"
+        RMDir "$JanceOldDir"
       ${EndIf}
-
-      ; Other errors? show generic error message and return to select un/reinstall page
-      MessageBox MB_ICONEXCLAMATION "$(unableToUninstall)"
-      StrCpy $JanceAssocSnapshotted ""
-      StrCpy $JanceAssocRepaired ""
-      Abort
-    ${EndIf}
-
-    ; The NSIS uninstaller was run in place (`_?=`), so it cannot delete itself
-    ; and the install directory, clean them up here once the uninstall succeeded
-    ; https://nsis.sourceforge.io/Docs/Chapter3.html#:~:text=path%20contains%20spaces.-,3.2.3%20Examples,-installer.exe%20/NCRC
-    ${If} $WixUninstallKey == ""
-    ${AndIf} $PreviousInstallDir != ""
-      Delete "$PreviousInstallDir\uninstall.exe"
-      RMDir "$PreviousInstallDir"
-      Call JanceRepairAssociations
     ${EndIf}
   reinst_done:
 FunctionEnd

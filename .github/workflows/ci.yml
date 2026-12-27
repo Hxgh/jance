@@ -128,3 +128,8 @@ jobs:
       - name: Build Windows installers
         shell: bash
         run: pnpm tauri build --ci --bundles nsis,msi
+
+      - name: Test Windows NSIS file associations
+        shell: pwsh
+        timeout-minutes: 5
+        run: ./scripts/test-win-file-assoc.ps1
