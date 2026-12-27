@@ -13,7 +13,7 @@
 !define JANCE_HKCU "-2147483647"
 !define JANCE_HKLM "-2147483646"
 !define JANCE_RRF_RT_REG_SZ 0x00000002
-!define JANCE_RRF_RT_ANY 0x0000FFFF
+!define JANCE_RRF_RT_REG_NONE 0x00000001
 !define JANCE_RRF_WOW64_64 0x00010000
 !define JANCE_KEY_READ 0x00020019
 !define JANCE_KEY_WOW64_64 0x00000100
@@ -172,17 +172,30 @@ FunctionEnd
 
 Function ${PREFIX}JanceRegReadOwpFn
   Push $0
-  Push $1
   Push $2
   Push $3
   Push $4
   Push $5
-  Push $6
 
+  ; Reuse the proven REG_SZ reader first so empty REG_SZ never relies on RRF_RT_ANY or &i2 structs.
+  Call ${PREFIX}JanceRegReadSzFn
+  ${If} $JanceRegState == "MISSING"
+    Goto _jance_rowp_done
+  ${EndIf}
+  ${If} $JanceRegState == "EMPTY"
+    StrCpy $JanceRegState "EMPTY_CANDIDATE"
+    Goto _jance_rowp_done
+  ${EndIf}
+  ${If} $JanceRegState == "VALUE"
+    StrCpy $JanceRegState "UNKNOWN"
+    Goto _jance_rowp_done
+  ${EndIf}
+
+  ; Check specifically for a 0-byte REG_NONE value (standard OpenWithProgids representation).
   StrCpy $JanceRegState "UNKNOWN"
   StrCpy $JanceRegVal ""
   StrCpy $0 $JanceArgRoot
-  StrCpy $3 ${JANCE_RRF_RT_ANY}
+  StrCpy $3 ${JANCE_RRF_RT_REG_NONE}
   ${If} ${RunningX64}
     IntOp $3 $3 | ${JANCE_RRF_WOW64_64}
   ${EndIf}
@@ -194,54 +207,19 @@ Function ${PREFIX}JanceRegReadOwpFn
   ${If} $2 = ${JANCE_ERR_FILE_NOT_FOUND}
   ${OrIf} $2 = ${JANCE_ERR_PATH_NOT_FOUND}
     StrCpy $JanceRegState "MISSING"
-    Goto _jance_rowp_done
-  ${EndIf}
-  ${If} $2 <> ${JANCE_ERR_SUCCESS}
+  ${ElseIf} $2 = ${JANCE_ERR_SUCCESS}
+  ${AndIf} $4 = ${JANCE_REG_NONE}
+  ${AndIf} $5 = 0
+    StrCpy $JanceRegState "EMPTY_CANDIDATE"
+  ${Else}
     StrCpy $JanceRegState "UNKNOWN"
-    Goto _jance_rowp_done
   ${EndIf}
-  ${If} $4 = ${JANCE_REG_NONE}
-  ${AndIf} $5 = 0
-    StrCpy $JanceRegState "EMPTY_CANDIDATE"
-    Goto _jance_rowp_done
-  ${EndIf}
-  ${If} $4 = ${JANCE_REG_SZ}
-  ${AndIf} $5 = 0
-    StrCpy $JanceRegState "EMPTY_CANDIDATE"
-    Goto _jance_rowp_done
-  ${EndIf}
-  ${If} $4 = ${JANCE_REG_SZ}
-  ${AndIf} $5 = 2
-    System::Alloc 4
-    Pop $6
-    ${If} $6 P= 0
-      StrCpy $JanceRegState "UNKNOWN"
-      Goto _jance_rowp_done
-    ${EndIf}
-    StrCpy $5 4
-    Push "$JanceArgVal"
-    Push "$JanceArgSubkey"
-    System::Call 'advapi32::RegGetValueW(p r0, w s, w s, i r3, *i 0 r4, p r6, *i r5 r5) i.r2'
-    ${If} $2 = ${JANCE_ERR_SUCCESS}
-    ${AndIf} $4 = ${JANCE_REG_SZ}
-    ${AndIf} $5 <= 2
-      System::Call '*$6(&i2 .r1)'
-      ${If} $1 = 0
-        StrCpy $JanceRegState "EMPTY_CANDIDATE"
-      ${EndIf}
-    ${EndIf}
-    System::Free $6
-    Goto _jance_rowp_done
-  ${EndIf}
-  StrCpy $JanceRegState "UNKNOWN"
 
   _jance_rowp_done:
-  Pop $6
   Pop $5
   Pop $4
   Pop $3
   Pop $2
-  Pop $1
   Pop $0
 FunctionEnd
 
