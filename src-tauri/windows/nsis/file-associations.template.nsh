@@ -606,7 +606,9 @@ Function JanceDeriveBrokenExeFromCaps
   ${EndIf}
   StrCpy $JanceTmp2 $JanceTmp -$JanceLen
   StrCpy $JanceArgStr "$JanceTmp2"
+  Push $JanceTmp
   Call JanceValidateAbsDirFn
+  Pop $JanceTmp
   ${If} $JanceValidPath == "1"
     StrCpy $JanceBrokenExe "$JanceTmp"
   ${EndIf}
