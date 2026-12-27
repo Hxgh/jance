@@ -296,6 +296,7 @@ try {
   foreach ($ext in $candidates) {
     Assert-True (-not (Test-RegKeyExists $hkcuRoot "Software\Classes\$progIdPrefix$ext")) "Case 1 uninstall removed $progIdPrefix$ext"
   }
+  Assert-True (-not (Get-RegValInfo $hkcuRoot 'Software\Classes\.txt\OpenWithProgids' "${progIdPrefix}txt").Exists) 'Case 1 uninstall removed .txt OpenWithProgids\Jance.Assoc.txt'
   Assert-True (-not (Get-RegValInfo $hkcuRoot $regAppsKey 'Jance').Exists) 'Case 1 uninstall removed RegisteredApplications\Jance'
   Assert-True (-not (Test-RegKeyExists $hkcuRoot $capKey)) 'Case 1 uninstall removed Capabilities'
   Assert-CmdBaseline 'Case 1 after uninstall'
@@ -345,7 +346,24 @@ try {
   Assert-ValidCandidateRegistration $dir2 'Case 2'
   Assert-True (-not (Get-RegValInfo $hkcuRoot 'Software\Classes\.cmd' '').Exists) 'Case 2 .cmd default deleted'
   Assert-True (-not (Get-RegValInfo $hkcuRoot 'Software\Classes\.cmd' 'Source code and config_backup').Exists) 'Case 2 .cmd backup deleted'
-  Assert-True (-not (Get-RegValInfo $hkcuRoot 'Software\Microsoft\Windows\CurrentVersion\Explorer\FileExts\.cmd\OpenWithProgids' 'Source code and config').Exists) 'Case 2 .cmd Explorer OWP removed'
+  $cmdFeOwp = Get-RegValInfo $hkcuRoot 'Software\Microsoft\Windows\CurrentVersion\Explorer\FileExts\.cmd\OpenWithProgids' 'Source code and config'
+  if ($cmdFeOwp.Exists) {
+    $g1HkcuExists = Test-RegKeyExists $hkcuRoot 'Software\Classes\Source code and config'
+    $g1HkcuCmd = Get-RegValInfo $hkcuRoot 'Software\Classes\Source code and config\shell\open\command' ''
+    $g1HklmExists = Test-RegKeyExists $hklmRoot 'Software\Classes\Source code and config'
+    $g1UcHits = @()
+    foreach ($g1Ext in ($cfg.legacyGroups | Where-Object { $_.id -eq 'g1' }).ext) {
+      foreach ($ucSub in @('UserChoice', 'UserChoiceLatest')) {
+        $ucPath = "Software\Microsoft\Windows\CurrentVersion\Explorer\FileExts\.$g1Ext\$ucSub"
+        if (Test-RegKeyExists $hkcuRoot $ucPath) {
+          $ucInfo = Get-RegValInfo $hkcuRoot $ucPath 'ProgId'
+          $g1UcHits += ".$g1Ext/$ucSub(exists=$($ucInfo.Exists),kind=$($ucInfo.Kind),val=$($ucInfo.Value))"
+        }
+      }
+    }
+    Write-Host "DIAG Case 2: cmdFeOwp=(kind=$($cmdFeOwp.Kind),val=<$($cmdFeOwp.Value)>) g1HkcuExists=$g1HkcuExists g1HkcuCmd=<$($g1HkcuCmd.Value)> g1HklmExists=$g1HklmExists g1UserChoices=[$($g1UcHits -join '; ')]"
+  }
+  Assert-True (-not $cmdFeOwp.Exists) 'Case 2 .cmd Explorer OWP removed'
   Assert-CmdBaseline 'Case 2'
   Assert-Eq (Get-RegValInfo $hkcuRoot 'Software\Classes\.md' '').Value 'JanceTest.ValidMd' 'Case 2 .md restored'
   Assert-Eq (Get-RegValInfo $hkcuRoot 'Software\Classes\.txt' '').Value 'JanceTest.UserTxt' 'Case 2 .txt user choice kept'
