@@ -345,6 +345,13 @@ function Workbench({ documents, project, incoming, open, submitPath, error, loca
     void getCurrentWindow().setTitle(document.title);
   }, [tab, project, t]);
   useEffect(() => {
+    try {
+      void getCurrentWindow().setTheme(theme === "system" ? null : theme).catch(() => {});
+    } catch {
+      // Ignore outside Tauri runtime (e.g., plain browser or tests).
+    }
+  }, [theme]);
+  useEffect(() => {
     if (!project) return;
     const timer = window.setTimeout(() => remember(project.root, view.current), 180);
     return () => clearTimeout(timer);
