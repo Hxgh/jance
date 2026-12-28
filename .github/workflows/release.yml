@@ -7,17 +7,17 @@ on:
   workflow_dispatch:
     inputs:
       tag:
-        description: "Release tag (e.g. v0.6.1; empty uses v<Cargo version>-build.<run>)"
+        description: "Release tag (e.g. v0.6.4; empty uses v<Cargo version>-build.<run>)"
         required: false
         type: string
       publish_release:
-        description: "Create GitHub Release (requires an existing tag matching HEAD)"
+        description: "Sign (when configured), attest, and create GitHub Release (requires an existing tag matching HEAD)"
         required: false
         default: false
         type: boolean
 
 concurrency:
-  group: release-${{ inputs.tag || github.ref }}
+  group: "release-${{ inputs.tag || github.ref }}"
   cancel-in-progress: false
 
 permissions:
@@ -25,158 +25,29 @@ permissions:
 
 jobs:
   meta:
-    name: Prepare metadata
-    runs-on: ubuntu-latest
-    timeout-minutes: 10
-    outputs:
-      tag: ${{ steps.info.outputs.tag }}
-      version: ${{ steps.info.outputs.version }}
-      bundle_version: ${{ steps.info.outputs.bundle_version }}
-      prerelease: ${{ steps.info.outputs.prerelease }}
-      make_latest: ${{ steps.info.outputs.make_latest }}
-      repo: ${{ steps.info.outputs.repo }}
-    steps:
-      - name: Check out source
-        uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
-        with:
-          fetch-depth: 0
-          fetch-tags: true
-          persist-credentials: false
-
-      - name: Set up Node.js
-        uses: actions/setup-node@6044e13b5dc448c55e2357c09f80417699197238 # v6.2.0
-        with:
-          node-version: "24"
-          package-manager-cache: false
-
-      - name: Check source privacy
-        run: |
-          set -euo pipefail
-          node scripts/check-public.mjs
-          archive_dir="$(mktemp -d)"
-          trap 'rm -rf "$archive_dir"' EXIT
-          git archive HEAD | tar -x -C "$archive_dir"
-          node scripts/check-public.mjs --tree "$archive_dir"
-
-      - name: Validate tag and version manifests
-        id: info
-        env:
-          INPUT_TAG: ${{ inputs.tag }}
-          PUBLISH_RELEASE: ${{ inputs.publish_release }}
-          REF_NAME: ${{ github.ref_name }}
-          EVENT_NAME: ${{ github.event_name }}
-          REPO_NAME: ${{ github.event.repository.name }}
-          RUN_NUMBER: ${{ github.run_number }}
-        run: |
-          set -euo pipefail
-          repo_lower="$(printf '%s' "$REPO_NAME" | tr '[:upper:]' '[:lower:]')"
-          if [[ "$EVENT_NAME" == "push" ]]; then
-            tag="$REF_NAME"
-          elif [[ -n "$INPUT_TAG" ]]; then
-            tag="$INPUT_TAG"
-          else
-            pkg_ver="$(awk -F'"' '/^version =/{print $2; exit}' src-tauri/Cargo.toml)"
-            tag="v${pkg_ver}-build.${RUN_NUMBER}"
-          fi
-          if [[ "$tag" != v* ]]; then
-            echo "::error::Release tag must start with 'v': $tag"
-            exit 1
-          fi
-          version="${tag#v}"
-          number='(0|[1-9][0-9]*)'
-          pre='(0|[1-9][0-9]*|[0-9]*[A-Za-z-][0-9A-Za-z-]*)'
-          build='[0-9A-Za-z-]+'
-          if [[ ! "$version" =~ ^$number\.$number\.$number(-$pre(\.$pre)*)?(\+$build(\.$build)*)?$ ]]; then
-            echo "::error::Invalid release version: $version"
-            exit 1
-          fi
-          if [[ "$EVENT_NAME" == "workflow_dispatch" && "$PUBLISH_RELEASE" == "true" ]]; then
-            if ! tag_sha="$(git rev-parse --verify "refs/tags/${tag}^{commit}" 2>/dev/null)"; then
-              echo "::error::Publishing manually requires existing tag refs/tags/${tag}"
-              exit 1
-            fi
-            head_sha="$(git rev-parse HEAD)"
-            if [[ "$tag_sha" != "$head_sha" ]]; then
-              echo "::error::Tag ${tag} (${tag_sha}) does not match checked out commit (${head_sha})"
-              exit 1
-            fi
-          fi
-          bundle_version="${version%%[-+]*}"
-          prerelease=false
-          if [[ "${version%%+*}" == *-* ]]; then
-            prerelease=true
-            bundle_version=""
-          fi
-          if [[ -n "$bundle_version" ]]; then
-            VERSION="$bundle_version" node --input-type=module - <<'JS'
-          import fs from 'node:fs';
-          const expected = process.env.VERSION;
-          const pkg = JSON.parse(fs.readFileSync('package.json', 'utf8')).version;
-          const tauri = JSON.parse(fs.readFileSync('src-tauri/tauri.conf.json', 'utf8')).version;
-          const cargo = fs.readFileSync('src-tauri/Cargo.toml', 'utf8').match(/^version\s*=\s*"([^"]+)"/m)?.[1];
-          const lock = fs.readFileSync('src-tauri/Cargo.lock', 'utf8').match(/\[\[package\]\]\s*\nname = "jance"\s*\nversion = "([^"]+)"/)?.[1];
-          for (const [file, actual] of [
-            ['package.json', pkg],
-            ['src-tauri/tauri.conf.json', tauri],
-            ['src-tauri/Cargo.toml', cargo],
-            ['src-tauri/Cargo.lock', lock],
-          ]) {
-            if (actual !== expected) {
-              throw new Error(`${file} version (${actual}) does not match release tag (${expected})`);
-            }
-          }
-          JS
-          fi
-          make_latest="$(TAG="$tag" PRERELEASE="$prerelease" node --input-type=module - <<'JS'
-          import { execFileSync } from 'node:child_process';
-          if (process.env.PRERELEASE === 'true') {
-            console.log('false');
-            process.exit(0);
-          }
-          const parse = raw => {
-            const m = /^v(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)$/.exec(raw.trim());
-            return m ? m.slice(1).map(Number) : null;
-          };
-          const cmp = (a, b) => a[0] - b[0] || a[1] - b[1] || a[2] - b[2];
-          const current = parse(process.env.TAG);
-          if (!current) {
-            console.log('false');
-            process.exit(0);
-          }
-          const tags = execFileSync('git', ['tag', '-l', 'v*'], { encoding: 'utf8' })
-            .split('\n')
-            .filter(Boolean)
-            .filter(t => t !== process.env.TAG)
-            .map(parse)
-            .filter(Boolean);
-          const isLatest = tags.every(other => cmp(current, other) > 0);
-          console.log(isLatest ? 'true' : 'false');
-          JS
-          )"
-          {
-            echo "tag=$tag"
-            echo "version=$version"
-            echo "bundle_version=$bundle_version"
-            echo "prerelease=$prerelease"
-            echo "make_latest=$make_latest"
-            echo "repo=$repo_lower"
-          } >> "$GITHUB_OUTPUT"
+    uses: Hxgh/tauri-kit/.github/workflows/release-meta.yml@82b5a4bfa43be79dbcf8797b85fbd19f2bf57b8f
+    with:
+      config_path: "release.config.json"
+      tag: ${{ inputs.tag }}
+      publish_release: ${{ inputs.publish_release }}
 
   windows:
     name: Windows 10/11 (x64)
     needs: meta
     runs-on: windows-latest
     timeout-minutes: 30
+    permissions:
+      contents: read
     env:
       NPM_CONFIG_REGISTRY: https://registry.npmjs.org/
     steps:
       - name: Check out source
-        uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           persist-credentials: false
 
       - name: Set up Node.js
-        uses: actions/setup-node@6044e13b5dc448c55e2357c09f80417699197238 # v6.2.0
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
         with:
           node-version: "24"
           package-manager-cache: false
@@ -252,16 +123,18 @@ jobs:
     needs: meta
     runs-on: macos-15
     timeout-minutes: 30
+    permissions:
+      contents: read
     env:
       NPM_CONFIG_REGISTRY: https://registry.npmjs.org/
     steps:
       - name: Check out source
-        uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           persist-credentials: false
 
       - name: Set up Node.js
-        uses: actions/setup-node@6044e13b5dc448c55e2357c09f80417699197238 # v6.2.0
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
         with:
           node-version: "24"
           package-manager-cache: false
@@ -310,11 +183,27 @@ jobs:
           APPLE_APP_PASSWORD: ${{ secrets.APPLE_APP_PASSWORD }}
         run: |
           set -euo pipefail
-          has_sign=0
-          [[ -n "$APPLE_SIGN_ID" ]] && has_sign=$((has_sign + 1)) || true
-          [[ -n "$APPLE_CERT_P12_BASE64" ]] && has_sign=$((has_sign + 1)) || true
-          [[ -n "$APPLE_CERT_PASSWORD" ]] && has_sign=$((has_sign + 1)) || true
-          if [[ "$has_sign" -eq 3 ]]; then
+          sign_count=0
+          [[ -n "$APPLE_SIGN_ID" ]] && sign_count=$((sign_count + 1)) || true
+          [[ -n "$APPLE_CERT_P12_BASE64" ]] && sign_count=$((sign_count + 1)) || true
+          [[ -n "$APPLE_CERT_PASSWORD" ]] && sign_count=$((sign_count + 1)) || true
+          if [[ "$sign_count" -ne 0 && "$sign_count" -ne 3 ]]; then
+            echo "::error::Incomplete Apple signing secrets configured (${sign_count}/3)"
+            exit 1
+          fi
+          notary_count=0
+          [[ -n "$APPLE_ID" ]] && notary_count=$((notary_count + 1)) || true
+          [[ -n "$APPLE_APP_PASSWORD" ]] && notary_count=$((notary_count + 1)) || true
+          [[ -n "$APPLE_TEAM_ID" ]] && notary_count=$((notary_count + 1)) || true
+          if [[ "$notary_count" -ne 0 && "$notary_count" -ne 3 ]]; then
+            echo "::error::Incomplete Apple notarization secrets configured (${notary_count}/3)"
+            exit 1
+          fi
+          if [[ "$notary_count" -eq 3 && "$sign_count" -ne 3 ]]; then
+            echo "::error::Apple notarization secrets require Apple signing secrets"
+            exit 1
+          fi
+          if [[ "$sign_count" -eq 3 ]]; then
             keychain="$RUNNER_TEMP/signing.keychain-db"
             kc_pass="$(openssl rand -base64 24)"
             p12="$RUNNER_TEMP/cert.p12"
@@ -326,11 +215,8 @@ jobs:
             security set-key-partition-list -S apple-tool:,apple:,codesign: -s -k "$kc_pass" "$keychain"
             security list-keychains -d user -s "$keychain" login.keychain-db
             bash scripts/build-macos.sh --skip-install --dmg --out-dir dist-release --repo "$REPO" --version "$VERSION"
-          elif [[ "$has_sign" -eq 0 ]]; then
-            bash scripts/build-macos.sh --unsigned --skip-install --dmg --out-dir dist-release --repo "$REPO" --version "$VERSION"
           else
-            echo "::error::Incomplete Apple signing secrets configured (need APPLE_SIGN_ID, APPLE_CERT_P12_BASE64, and APPLE_CERT_PASSWORD)"
-            exit 1
+            bash scripts/build-macos.sh --unsigned --skip-install --dmg --out-dir dist-release --repo "$REPO" --version "$VERSION"
           fi
 
       - name: Cleanup temporary keychain
@@ -346,176 +232,19 @@ jobs:
           path: dist-release/*
           if-no-files-found: error
 
-  package:
-    name: Package checksums and manifest
+  finalize:
+    name: Package, Attest & Publish
     needs: [meta, windows, macos]
-    runs-on: ubuntu-latest
-    timeout-minutes: 10
-    steps:
-      - name: Check out source
-        uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
-        with:
-          fetch-depth: 0
-          fetch-tags: true
-          persist-credentials: false
-
-      - name: Set up Node.js
-        uses: actions/setup-node@6044e13b5dc448c55e2357c09f80417699197238 # v6.2.0
-        with:
-          node-version: "24"
-          package-manager-cache: false
-
-      - name: Download release artifacts
-        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-        with:
-          pattern: release-*
-          path: dist-release
-          merge-multiple: true
-
-      - name: Generate checksums, latest.json & release notes
-        env:
-          TAG: ${{ needs.meta.outputs.tag }}
-          VERSION: ${{ needs.meta.outputs.version }}
-          REPO_FULL: ${{ github.repository }}
-        run: |
-          set -euo pipefail
-          changelog="$(git tag -l --format='%(contents)' "$TAG" | sed '/./,$!d')"
-          if [[ -z "$changelog" ]]; then
-            prev_tag="$(git tag -l 'v*' --merged HEAD --sort=-v:refname | grep -Fxv "$TAG" | head -n 1 || true)"
-            if [[ -n "$prev_tag" ]]; then
-              changelog="$(git log --no-merges --pretty=format:'- %s' "${prev_tag}..HEAD" | head -n 40 || true)"
-            else
-              changelog="$(git log --no-merges --pretty=format:'- %s' -n 20 || true)"
-            fi
-          fi
-          if [[ -z "$changelog" ]]; then
-            changelog="- Maintenance and stability updates"
-          fi
-          export KIT_CHANGELOG="$changelog"
-
-          cd dist-release
-          node --input-type=module - <<'JS'
-          import fs from 'node:fs';
-          import { createHash } from 'node:crypto';
-          const { TAG: tag, VERSION: version, REPO_FULL: repo } = process.env;
-          const notes = (process.env.KIT_CHANGELOG || '').trim();
-          if (!/^[\w.-]+\/[\w.-]+$/.test(repo) || tag !== 'v' + version) {
-            throw new Error('Invalid release repository or version');
-          }
-          const prefix = repo.split('/')[1].toLowerCase() + '_' + version;
-          const files = fs.readdirSync('.').sort();
-          if (files.length !== 4) {
-            throw new Error(`Expected exactly 4 installer artifacts, found ${files.length}: ${files.join(', ')}`);
-          }
-          const macSigned = [
-            [`${prefix}_macos-arm64.app.tar.gz`, ['darwin-aarch64']],
-            [`${prefix}_macos-arm64.dmg`, ['darwin-aarch64-dmg']],
-          ];
-          const macUnsigned = [
-            [`${prefix}_macos-arm64-unsigned.app.tar.gz`, ['darwin-aarch64-unsigned']],
-            [`${prefix}_macos-arm64-unsigned.dmg`, ['darwin-aarch64-unsigned-dmg']],
-          ];
-          const hasSigned = files.includes(macSigned[0][0]) && files.includes(macSigned[1][0]);
-          const hasUnsigned = files.includes(macUnsigned[0][0]) && files.includes(macUnsigned[1][0]);
-          if (hasSigned === hasUnsigned) {
-            throw new Error(`Expected either signed or unsigned macOS artifact pair, found: ${files.join(', ')}`);
-          }
-          const expected = [
-            ...(hasSigned ? macSigned : macUnsigned),
-            [`${prefix}_x64-setup.exe`, ['windows-x86_64', 'windows-x86_64-nsis']],
-            [`${prefix}_x64_en-US.msi`, ['windows-x86_64-msi']],
-          ];
-          const expectedNames = expected.map(([name]) => name).sort();
-          if (JSON.stringify(files) !== JSON.stringify(expectedNames)) {
-            throw new Error(`Artifact mismatch. Expected: ${expectedNames.join(', ')}; got: ${files.join(', ')}`);
-          }
-          const platforms = {};
-          const sums = [];
-          for (const [name, keys] of expected) {
-            const stat = fs.lstatSync(name);
-            if (!stat.isFile() || stat.size <= 0) {
-              throw new Error(`Invalid or empty release artifact: ${name}`);
-            }
-            const hash = createHash('sha256');
-            for await (const chunk of fs.createReadStream(name)) hash.update(chunk);
-            const sha256 = hash.digest('hex');
-            sums.push(`${sha256}  ${name}`);
-            const url = `https://github.com/${repo}/releases/download/${tag}/${name}`;
-            for (const key of keys) platforms[key] = { url, sha256, size: stat.size };
-          }
-          const manifest = {
-            version,
-            tag,
-            pub_date: new Date().toISOString(),
-            notes,
-            url: `https://github.com/${repo}/releases/tag/${tag}`,
-            platforms,
-          };
-          fs.writeFileSync('SHA256SUMS.txt', sums.join('\n') + '\n');
-          fs.writeFileSync('latest.json', JSON.stringify(manifest, null, 2) + '\n');
-          const macLabel = hasSigned
-            ? `\`${prefix}_macos-arm64.dmg\` / \`${prefix}_macos-arm64.app.tar.gz\``
-            : `\`${prefix}_macos-arm64-unsigned.dmg\` / \`${prefix}_macos-arm64-unsigned.app.tar.gz\` (ad-hoc signed; allow in System Settings → Privacy & Security on first launch)`;
-          const body = [
-            '### Downloads',
-            '',
-            `- **macOS 14+ (Apple Silicon)**: ${macLabel}`,
-            `- **Windows 10/11 (x64)**: \`${prefix}_x64-setup.exe\` (NSIS, current user) / \`${prefix}_x64_en-US.msi\` (MSI)`,
-            '',
-            'Verify checksums against `SHA256SUMS.txt`.',
-            '',
-            "## What's Changed",
-            notes,
-            '',
-          ].join('\n');
-          fs.writeFileSync('../release-notes.md', body);
-          JS
-
-          sha256sum -c SHA256SUMS.txt
-
-      - name: Upload packaged release bundle
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: release-bundle
-          path: |
-            dist-release/*
-            release-notes.md
-          if-no-files-found: error
-
-  publish:
-    name: Publish GitHub Release
-    needs: [meta, package]
-    if: github.event_name == 'push' || inputs.publish_release
-    runs-on: ubuntu-latest
-    timeout-minutes: 10
+    if: needs.meta.outputs.publish_release == 'true'
+    uses: Hxgh/tauri-kit/.github/workflows/release-finalize.yml@82b5a4bfa43be79dbcf8797b85fbd19f2bf57b8f
     permissions:
       contents: write
-    steps:
-      - name: Download packaged release bundle
-        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-        with:
-          name: release-bundle
-          path: bundle
-
-      - name: Refuse overwriting existing release
-        env:
-          GH_TOKEN: ${{ github.token }}
-          GH_REPO: ${{ github.repository }}
-          TAG: ${{ needs.meta.outputs.tag }}
-        run: |
-          set -euo pipefail
-          if gh release view "$TAG" >/dev/null 2>&1; then
-            echo "::error::Release $TAG already exists. Bump version instead of overwriting published assets."
-            exit 1
-          fi
-
-      - name: Publish GitHub Release
-        uses: softprops/action-gh-release@4b16ca36ffa01f3b44351ceb81325d21f48602d5 # v3.1.1
-        with:
-          tag_name: ${{ needs.meta.outputs.tag }}
-          name: ${{ needs.meta.outputs.tag }}
-          prerelease: ${{ needs.meta.outputs.prerelease }}
-          make_latest: ${{ needs.meta.outputs.make_latest }}
-          fail_on_unmatched_files: true
-          body_path: bundle/release-notes.md
-          files: bundle/dist-release/*
+      id-token: write
+      attestations: write
+    with:
+      config_path: "release.config.json"
+      tag: ${{ needs.meta.outputs.tag }}
+      version: ${{ needs.meta.outputs.version }}
+    secrets:
+      TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+      TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}

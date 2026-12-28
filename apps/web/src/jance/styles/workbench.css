@@ -229,8 +229,7 @@ html.is-unfocused .titlebar { color: var(--muted-foreground); }
 html.is-unfocused .app-brand { opacity: .72; }
 .notice.file-error {
   position: absolute; top: calc(var(--titlebar-height) + 6px); left: 50%; transform: translateX(-50%); z-index: 220;
-  background: var(--popover); color: var(--foreground); border: 1px solid var(--border); border-radius: var(--radius);
-  box-shadow: 0 16px 40px -18px light-dark(rgb(0 0 0 / 0.24), rgb(0 0 0 / 0.72));
+  background: var(--popover); color: var(--foreground); border: 1px solid var(--input); border-radius: var(--radius);
 }
 .pane[data-drop]::after {
   content: ""; position: absolute; z-index: 30; pointer-events: none; border-radius: var(--radius-md);
@@ -350,11 +349,10 @@ body.dragging-tab [data-slot="tooltip-popup"] { display: none; }
   margin: auto;
   padding: 16px;
   overflow: hidden;
-  border: 1px solid var(--border);
+  border: 1px solid var(--input);
   border-radius: 10px;
   background: var(--popover);
   color: var(--popover-foreground);
-  box-shadow: 0 18px 44px -18px light-dark(rgb(0 0 0 / 0.24), rgb(0 0 0 / 0.78));
   font: 12px/1.45 var(--font-sans);
 }
 .jance-confirm[open] { display: flex; flex-direction: column; gap: 12px; }
@@ -415,9 +413,8 @@ body.dragging-tab [data-slot="tooltip-popup"] { display: none; }
   --kit-edge: var(--input);
   --kit-text: var(--foreground);
   --kit-muted: var(--muted-foreground);
-  border: 1px solid var(--border);
+  border: 1px solid var(--input);
   border-radius: 10px;
-  box-shadow: 0 18px 44px -18px light-dark(rgb(0 0 0 / 0.24), rgb(0 0 0 / 0.78));
 }
 .kit-dialog :is(button, select, input, a[href], [tabindex]):focus-visible,
 .jance-confirm :is(button, select, input, a[href], [tabindex]):focus-visible {

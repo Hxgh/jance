@@ -11,8 +11,9 @@ pnpm test
 pnpm typecheck
 pnpm build
 if [[ -f "../tauri-kit/.agents/skills/tauri-kit/scripts/sync.mjs" ]]; then
-  node ../tauri-kit/.agents/skills/tauri-kit/scripts/sync.mjs check "$(pwd)/apps/web/src/jance/kit" --tracked
-  node ../tauri-kit/.agents/skills/tauri-kit/scripts/sync.mjs check "$(pwd)/src-tauri/src/kit" --tracked
+  node ../tauri-kit/.agents/skills/tauri-kit/scripts/sync.mjs check "$(pwd)/apps/web/src/jance/kit" --tracked --require-current
+  node ../tauri-kit/.agents/skills/tauri-kit/scripts/sync.mjs check "$(pwd)/src-tauri/src/kit" --tracked --require-current
+  node ../tauri-kit/.agents/skills/tauri-kit/scripts/check-icon.mjs "$(pwd)/src-tauri/icons/icon.ico"
 fi
 cargo fmt --manifest-path src-tauri/Cargo.toml --check
 cargo clippy --locked --manifest-path src-tauri/Cargo.toml --all-targets -- -D warnings

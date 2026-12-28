@@ -2,9 +2,8 @@
 .finder {
   position: fixed; inset: 12vh 0 auto; margin: 0 auto; width: min(540px, calc(100vw - 24px));
   max-width: none; max-height: min(72vh, 520px); padding: 0; overflow: hidden; outline: none;
-  border: 1px solid var(--border); border-radius: 10px;
+  border: 1px solid var(--input); border-radius: 10px;
   background: var(--popover); color: var(--popover-foreground); font: 12px/1.45 var(--font-sans);
-  box-shadow: 0 18px 44px -18px light-dark(rgb(0 0 0 / 0.24), rgb(0 0 0 / 0.78));
 }
 .finder[open] { display: flex; flex-direction: column; }
 .find-input { display: flex; align-items: center; gap: 8px; flex: none; height: 38px; padding: 0 12px; }
