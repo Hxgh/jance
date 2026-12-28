@@ -76,7 +76,7 @@ export function SettingsDialog({ locale, theme, changeLocale, close }: {
       if (dialog.current?.querySelector('[data-shortcut-recording="true"]')) return;
       close();
     }}
-    onPointerDown={event => { if (event.target === event.currentTarget) close(); }}>
+    onClick={event => { if (event.target === event.currentTarget) close(); }}>
     <header>
       <strong id="janceSettingsTitle">{t("settings")}</strong>
       <button type="button" onClick={close}>{t("done")}</button>
@@ -184,7 +184,7 @@ export function SettingsDialog({ locale, theme, changeLocale, close }: {
                   <span>{t("name")}</span>
                   <span className="kit-badge about-version">v{version}</span>
                 </div>
-                <p>
+                <p data-tone={updateError ? "error" : undefined}>
                   {updateError
                     ? t("updateFailed")
                     : updateResult?.status === "up_to_date"
@@ -216,10 +216,10 @@ export function SettingsDialog({ locale, theme, changeLocale, close }: {
             {updateResult?.status !== "available" && <div className="kit-row">
               <div>
                 <div>{t("releasesPage")}</div>
-                <p>github.com/Hxgh/jance</p>
+                <p className="mono">github.com/Hxgh/jance/releases</p>
               </div>
               <button type="button" className="kit-btn" onClick={() => void openReleasePage().catch(report)}>
-                {t("downloadUpdate")}
+                GitHub Releases
               </button>
             </div>}
             <div className="kit-row">
