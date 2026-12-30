@@ -56,7 +56,7 @@ jobs:
           node "$kit/scripts/sync.mjs" check "$PWD/src-tauri/src/kit" --tracked --require-current
           node "$kit/scripts/sync.mjs" check "$PWD/apps/web/src/jance/kit" --tracked --require-current
           node "$kit/scripts/check-icon.mjs" src-tauri/icons/icon.ico
-          find src-tauri/icons/ios -name '*512*' -exec node "$kit/scripts/check-icon.mjs" --ios {} +
+          if [ -d src-tauri/icons/ios ]; then find src-tauri/icons/ios -name '*512*' -exec node "$kit/scripts/check-icon.mjs" --ios {} +; fi
           node --input-type=module - <<'JS'
           import { readFileSync } from "node:fs";
           import { validateConfig } from "./_tauri-kit/.agents/skills/tauri-kit/assets/release-pack.mjs";
