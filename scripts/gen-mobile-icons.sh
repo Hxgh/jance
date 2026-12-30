@@ -40,28 +40,30 @@ SVG
 
 mkdir -p src-tauri/icons/ios src-tauri/icons/android/values src-tauri/icons/android/mipmap-anydpi-v26
 
+at="$(printf '\100')"
 ios_specs=(
-  "AppIcon-20x20@1x.png:20"
-  "AppIcon-20x20@2x-1.png:40"
-  "AppIcon-20x20@2x.png:40"
-  "AppIcon-20x20@3x.png:60"
-  "AppIcon-29x29@1x.png:29"
-  "AppIcon-29x29@2x-1.png:58"
-  "AppIcon-29x29@2x.png:58"
-  "AppIcon-29x29@3x.png:87"
-  "AppIcon-40x40@1x.png:40"
-  "AppIcon-40x40@2x-1.png:80"
-  "AppIcon-40x40@2x.png:80"
-  "AppIcon-40x40@3x.png:120"
-  "AppIcon-512@2x.png:1024"
-  "AppIcon-60x60@2x.png:120"
-  "AppIcon-60x60@3x.png:180"
-  "AppIcon-76x76@1x.png:76"
-  "AppIcon-76x76@2x.png:152"
-  "AppIcon-83.5x83.5@2x.png:167"
+  "20x20:1x:20"
+  "20x20:2x-1:40"
+  "20x20:2x:40"
+  "20x20:3x:60"
+  "29x29:1x:29"
+  "29x29:2x-1:58"
+  "29x29:2x:58"
+  "29x29:3x:87"
+  "40x40:1x:40"
+  "40x40:2x-1:80"
+  "40x40:2x:80"
+  "40x40:3x:120"
+  "512:2x:1024"
+  "60x60:2x:120"
+  "60x60:3x:180"
+  "76x76:1x:76"
+  "76x76:2x:152"
+  "83.5x83.5:2x:167"
 )
 for spec in "${ios_specs[@]}"; do
-  IFS=: read -r name sz <<< "$spec"
+  IFS=: read -r dim scale sz <<< "$spec"
+  name="AppIcon-${dim}${at}${scale}.png"
   magick -background "#111315" "$tmp/ios.svg" -resize "${sz}x${sz}!" -alpha remove -alpha off -depth 8 -define png:exclude-chunks=date,time "PNG24:src-tauri/icons/ios/$name"
 done
 
@@ -91,6 +93,6 @@ done
 
 checker="../tauri-kit/.agents/skills/tauri-kit/scripts/check-icon.mjs"
 if [[ -f "$checker" ]]; then
-  node "$checker" --ios src-tauri/icons/ios/AppIcon-512@2x.png --ios src-tauri/icons/ios/AppIcon-60x60@3x.png
+  node "$checker" --ios "src-tauri/icons/ios/AppIcon-512${at}2x.png" --ios "src-tauri/icons/ios/AppIcon-60x60${at}3x.png"
 fi
 echo "Mobile icons generated under src-tauri/icons/{ios,android}"
