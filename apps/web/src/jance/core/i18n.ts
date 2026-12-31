@@ -21,7 +21,7 @@ const zh = {
   defaultApps:"默认打开方式",
   defaultAppsDesc:"在 Windows 设置中选择由简策打开的文件类型",
   openSystemSettings:"打开系统设置",
-  general:"通用", about:"关于与更新", checkUpdate:"检查更新", checkingUpdate:"正在检查…", upToDate:"已是最新版本",
+  general:"常规", about:"关于与更新", checkUpdate:"检查更新", checkingUpdate:"正在检查…", upToDate:"已是最新版本",
   updateTitle:"软件更新", viewUpdate:"查看更新", updateAvailable:"发现新版本", updateAndRestart:"立即更新并重启",
   later:"稍后再说", downloadingUpdate:"正在下载更新", downloadPaused:"下载已暂停", pauseUpdate:"暂停", resumeUpdate:"继续下载",
   updateReady:"更新已就绪", installAndRestart:"安装并重启", installingUpdate:"正在安装更新",
