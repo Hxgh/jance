@@ -5,30 +5,38 @@ mod filesystem;
 mod git;
 mod routing;
 mod search;
+#[rustfmt::skip]
+#[allow(dead_code)]
+mod kit {
+    #[path = "lifecycle.rs"]
+    pub mod lifecycle;
+    #[cfg(target_os = "macos")]
+    #[path = "macos.rs"]
+    pub mod macos;
+    #[path = "update.rs"]
+    pub mod update;
+    #[path = "update_verify.rs"]
+    pub mod update_verify;
+    #[path = "updater.rs"]
+    pub mod updater;
+    #[path = "window.rs"]
+    pub mod window;
+    #[cfg(windows)]
+    #[allow(clippy::manual_div_ceil)]
+    #[path = "windows.rs"]
+    pub mod windows;
+}
 mod update;
-#[allow(dead_code)]
-#[rustfmt::skip]
-#[path = "kit/updater.rs"]
-mod updater;
 mod watch;
-#[allow(dead_code)]
-#[rustfmt::skip]
-#[path = "kit/window.rs"]
-mod window_geometry;
+use kit::window as window_geometry;
 mod windows;
 mod workspace;
 
 #[cfg(target_os = "macos")]
-#[rustfmt::skip]
-#[path = "kit/macos.rs"]
-#[allow(dead_code)]
-mod macos;
+use kit::macos;
 
 #[cfg(windows)]
-#[rustfmt::skip]
-#[path = "kit/windows.rs"]
-#[allow(clippy::manual_div_ceil)]
-mod windows_platform;
+use kit::windows as windows_platform;
 
 use std::sync::{atomic::Ordering, Arc};
 use tauri::{Manager, WebviewWindow};
@@ -984,6 +992,7 @@ pub fn run() {
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_opener::init())
         .manage(windows::Windows::default())
+        .manage(update::create_manager().expect("Invalid updater public key"))
         .register_asynchronous_uri_scheme_protocol("jance-media", filesystem::media::serve)
         .on_webview_event(|view, event| {
             if let tauri::WebviewEvent::DragDrop(event) = event {
@@ -995,6 +1004,7 @@ pub fn run() {
                 desktop::drag(window.app_handle(), window.label(), event)
             }
             tauri::WindowEvent::Destroyed => {
+                update::clear_window_unsaved(window.label());
                 dock::remove(window.app_handle(), window.label());
                 window.state::<windows::Windows>().remove(window.label())
             }
@@ -1007,7 +1017,13 @@ pub fn run() {
         })
         .invoke_handler(tauri::generate_handler![
             sync_snap_button,
-            update::check_for_updates,
+            update::set_unsaved_state,
+            update::update_state,
+            update::check_update,
+            update::download_update,
+            update::pause_update,
+            update::cancel_update,
+            update::install_update,
             update::open_release_page,
             default_apps::open_default_apps_settings,
             #[cfg(target_os = "macos")]
@@ -1087,6 +1103,7 @@ pub fn run() {
             .build()
     });
     app.setup(move |app| {
+        update::cleanup_stale_artifacts(app.handle());
         dock::install(app.handle());
         desktop::receive(app.handle(), "main", launch, None);
         let window = app.get_webview_window("main").unwrap();

@@ -1,7 +1,7 @@
 {
   "schema_version": 1,
   "slug": "jance",
-  "minisign": "optional",
+  "minisign": "required",
   "versionFiles": [
     { "type": "json", "path": "package.json" },
     { "type": "json", "path": "src-tauri/tauri.conf.json" },

@@ -1,9 +1,18 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { ChevronDown, Info, Keyboard, SlidersHorizontal } from "lucide-react";
 import { setAppearance } from "~/hooks/useTheme";
-import { formatUpdateTrustLine, formatVersionTransition, renderReleaseNotes, sections } from "../kit/panel";
+import { formatUpdateTrustLine, isActionableUpdateState, sections } from "../kit/panel";
 import type { ThemeMode } from "../kit/settings";
-import { checkForUpdates, openDefaultAppsSettings, openReleasePage, getQuitOnLastWindow, setQuitOnLastWindow, getExternalFileOpenMode, setExternalFileOpenMode, type ExternalFileOpenMode, type UpdateCheckResult } from "../core/bridge";
+import {
+  openDefaultAppsSettings,
+  openReleasePage,
+  getQuitOnLastWindow,
+  setQuitOnLastWindow,
+  getExternalFileOpenMode,
+  setExternalFileOpenMode,
+  type ExternalFileOpenMode,
+  type UpdateState,
+} from "../core/bridge";
 import { setDrawerSide, useDrawerSide, type DrawerSide } from "../core/layout";
 import { useMessages } from "../core/i18n";
 import { ShortcutSettings } from "./ShortcutSettings";
@@ -12,8 +21,22 @@ import { version } from "../../../../../package.json";
 const mac = /Mac/.test(navigator.platform);
 const win = /Win/.test(navigator.platform);
 
-export function SettingsDialog({ locale, theme, changeLocale, close }: {
-  locale: string; theme: ThemeMode; changeLocale: (locale: string) => void; close: () => void;
+export function SettingsDialog({
+  locale,
+  theme,
+  updateState,
+  onCheckUpdate,
+  onOpenUpdate,
+  changeLocale,
+  close,
+}: {
+  locale: string;
+  theme: ThemeMode;
+  updateState: UpdateState;
+  onCheckUpdate: () => Promise<UpdateState>;
+  onOpenUpdate: () => void;
+  changeLocale: (locale: string) => void;
+  close: () => void;
 }) {
   const t = useMessages();
   const drawerSide = useDrawerSide();
@@ -22,38 +45,43 @@ export function SettingsDialog({ locale, theme, changeLocale, close }: {
   const [mode, setMode] = useState<ExternalFileOpenMode>();
   const [quit, setQuit] = useState<boolean>();
   const [pending, setPending] = useState(false);
-  const [checkingUpdate, setCheckingUpdate] = useState(false);
-  const [updateResult, setUpdateResult] = useState<UpdateCheckResult | null>(null);
-  const [updateError, setUpdateError] = useState<string | null>(null);
-  const notesRef = useRef<HTMLDivElement>(null);
+  const [checkingLocal, setCheckingLocal] = useState(false);
   const report = (detail: unknown) => window.dispatchEvent(new CustomEvent("file-error", { detail }));
+
   useEffect(() => {
     mounted.current = true;
     void getExternalFileOpenMode().then(setMode, report);
     if (mac) void getQuitOnLastWindow().then(setQuit, report);
     return () => { mounted.current = false; };
   }, []);
-  useEffect(() => {
-    if (updateResult?.status === "available" && notesRef.current) {
-      renderReleaseNotes(notesRef.current, updateResult.notes, t("noNotes"));
+
+  const actionable = isActionableUpdateState(updateState);
+  const checkingUpdate = checkingLocal || updateState.status === "checking";
+  const checkError = updateState.status === "error" && updateState.stage === "check" ? updateState.message : null;
+  const trustLine = formatUpdateTrustLine({
+    license: "MIT",
+    minisign: "required",
+    locale: t("name") === "简策" ? "zh-CN" : "en",
+  });
+
+  async function handleUpdateAction() {
+    if (actionable) {
+      onOpenUpdate();
+      return;
     }
-  }, [updateResult, t]);
-  async function handleCheckUpdate() {
-    setCheckingUpdate(true);
-    setUpdateError(null);
+    setCheckingLocal(true);
     try {
-      const result = await checkForUpdates();
-      if (mounted.current) setUpdateResult(result);
-    } catch (err) {
-      if (mounted.current) {
-        setUpdateResult(null);
-        const detail = err instanceof Error ? err.message : typeof err === "string" ? err : "";
-        setUpdateError(detail || t("updateFailed"));
+      const next = await onCheckUpdate();
+      if (mounted.current && isActionableUpdateState(next)) {
+        onOpenUpdate();
       }
+    } catch (err) {
+      if (mounted.current) report(err);
     } finally {
-      if (mounted.current) setCheckingUpdate(false);
+      if (mounted.current) setCheckingLocal(false);
     }
   }
+
   useLayoutEffect(() => {
     const el = dialog.current!;
     el.showModal();
@@ -63,6 +91,7 @@ export function SettingsDialog({ locale, theme, changeLocale, close }: {
       if (el.open) el.close();
     };
   }, []);
+
   async function chooseMode(next: ExternalFileOpenMode) {
     setPending(true);
     try { await setExternalFileOpenMode(next); setMode(next); }
@@ -184,37 +213,29 @@ export function SettingsDialog({ locale, theme, changeLocale, close }: {
                   <span>{t("name")}</span>
                   <span className="kit-badge about-version">v{version}</span>
                 </div>
-                <p data-tone={updateError ? "error" : undefined}>
-                  {updateError
+                <p data-tone={checkError ? "error" : undefined}>
+                  {checkError
                     ? t("updateFailed")
-                    : updateResult?.status === "up_to_date"
+                    : updateState.status === "up_to_date"
                       ? t("upToDate")
-                      : "Hxgh/jance"}
+                      : trustLine}
                 </p>
               </div>
-              <button type="button" className="kit-btn" disabled={checkingUpdate} onClick={() => void handleCheckUpdate()}>
-                {t(checkingUpdate ? "checkingUpdate" : updateError ? "retry" : "checkUpdate")}
+              <button
+                type="button"
+                className="kit-btn"
+                disabled={checkingUpdate || updateState.status === "installing"}
+                onClick={() => void handleUpdateAction()}
+              >
+                {t(checkingUpdate ? "checkingUpdate" : actionable ? "viewUpdate" : checkError ? "retry" : "checkUpdate")}
               </button>
             </div>
-            {updateError && <div className="kit-row">
+            {checkError && <div className="kit-row">
               <div className="kit-notice col-span-full" data-tone="error">
-                {updateError === t("updateFailed") ? updateError : `${t("updateFailed")}: ${updateError}`}
+                {checkError === t("updateFailed") ? checkError : `${t("updateFailed")}: ${checkError}`}
               </div>
             </div>}
-            {updateResult?.status === "available" && <div className="kit-row">
-              <div className="flex flex-col gap-2">
-                <div className="flex items-center gap-2">
-                  <span>{t("updateAvailable")}</span>
-                  <span className="kit-badge">{formatVersionTransition(version, updateResult.version)}</span>
-                </div>
-                <p>{formatUpdateTrustLine({ license: "MIT", minisign: "optional", locale: t("name") === "简策" ? "zh-CN" : "en" })}</p>
-                <div ref={notesRef} className="kit-notes" />
-              </div>
-              <button type="button" className="kit-btn primary" onClick={() => void openReleasePage(updateResult.release_url).catch(report)}>
-                {t("downloadUpdate")}
-              </button>
-            </div>}
-            {updateResult?.status !== "available" && <div className="kit-row">
+            <div className="kit-row">
               <div>
                 <div>{t("releasesPage")}</div>
                 <p className="mono">github.com/Hxgh/jance/releases</p>
@@ -222,7 +243,7 @@ export function SettingsDialog({ locale, theme, changeLocale, close }: {
               <button type="button" className="kit-btn" onClick={() => void openReleasePage().catch(report)}>
                 GitHub Releases
               </button>
-            </div>}
+            </div>
             <div className="kit-row">
               <div>
                 <div>{t("license")}</div>

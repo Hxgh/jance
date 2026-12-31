@@ -163,8 +163,11 @@ export async function fileAction(project: Project, path: string, action: "path" 
   } catch (e) { window.dispatchEvent(new CustomEvent("file-error", { detail: e })); }
 }
 
-export type UpdateCheckResult =
-  | { status: "up_to_date"; current: string }
+export type UpdateErrorStage = "check" | "download" | "install";
+export type UpdateState =
+  | { status: "idle" }
+  | { status: "checking" }
+  | { status: "up_to_date"; current: string; checked_at: number }
   | {
     status: "available";
     version: string;
@@ -172,7 +175,38 @@ export type UpdateCheckResult =
     notes: string;
     pub_date: string | null;
     asset_name: string;
+    total: number | null;
+    sha256: string;
     release_url: string;
+  }
+  | { status: "downloading"; version: string; downloaded: number; total: number | null; speed_bps: number }
+  | { status: "paused"; version: string; downloaded: number; total: number | null; asset_name: string }
+  | {
+    status: "ready";
+    version: string;
+    size: number;
+    notes: string;
+    pub_date: string | null;
+    asset_name: string;
+    release_url: string;
+  }
+  | { status: "installing"; version: string }
+  | { status: "restart_required"; version: string }
+  | {
+    status: "error";
+    stage: UpdateErrorStage;
+    message: string;
+    version: string | null;
+    downloaded: number | null;
+    total: number | null;
+    asset_name: string | null;
   };
-export const checkForUpdates = () => invoke<UpdateCheckResult>("check_for_updates");
+
+export const setUnsavedState = (dirty: boolean) => invoke<void>("set_unsaved_state", { dirty });
+export const getUpdateState = () => invoke<UpdateState>("update_state");
+export const checkUpdate = (silent = false) => invoke<UpdateState>("check_update", { silent });
+export const downloadUpdate = () => invoke<UpdateState>("download_update");
+export const pauseUpdate = () => invoke<UpdateState>("pause_update");
+export const cancelUpdate = () => invoke<UpdateState>("cancel_update");
+export const installUpdate = () => invoke<UpdateState>("install_update");
 export const openReleasePage = (url?: string) => invoke<void>("open_release_page", { url: url ?? null });

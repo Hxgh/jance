@@ -1,29 +1,31 @@
 import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useReducer, useRef, useState } from "react";
 import { getCurrentWindow } from "@tauri-apps/api/window";
-import { AppWindow, Check, ChevronDown, Columns2, File, FilePlus2, Folder, FolderOpen, History, PanelLeft, PanelRight, PanelRightClose, Plus, Search, Settings2, TextCursorInput, TextSearch, X } from "lucide-react";
+import { AppWindow, ArrowDownToLine, Check, ChevronDown, Columns2, File, FilePlus2, Folder, FolderOpen, History, PanelLeft, PanelRight, PanelRightClose, Plus, Search, Settings2, TextCursorInput, TextSearch, X } from "lucide-react";
 import { Button } from "~/components/ui/button";
 import { Menu, MenuItem, MenuPopup, MenuTrigger } from "~/components/ui/menu";
 import { Tooltip } from "~/components/ui/tooltip";
 import { FileExplorerPane } from "../explorer/FileExplorerPane";
 import { useWindowTheme } from "~/hooks/useTheme";
-import { absolutePath, activateProject, chooseProject, closeProject, gitChanges, historyActivate, historyList, newWindow, openPath, syncSnapButton, trashEntry, updateDock, windowEdited, type Change, type HistoryEntry, type Project } from "../core/bridge";
+import { absolutePath, activateProject, cancelUpdate, checkUpdate, chooseProject, closeProject, downloadUpdate, getUpdateState, gitChanges, historyActivate, historyList, installUpdate, newWindow, openPath, openReleasePage, pauseUpdate, setUnsavedState, syncSnapButton, trashEntry, updateDock, windowEdited, type Change, type HistoryEntry, type Project, type UpdateState } from "../core/bridge";
 import { activeTab, isExternal, other, reduce, stripTabs, type Action, type Destination, type Group, type Tab } from "../core/tabs";
 import { dropDestination, useDrops } from "../core/drop";
 import { remember, restore, type Snapshot } from "../core/session";
 import { reduceWorkspace, windowDocuments, withWindowDocuments, type Collection } from "../core/workspace";
 import { useDrawerSide, type DrawerSide } from "../core/layout";
-import { setupWindowChrome } from "../kit/panel";
+import { createAutoInstallTracker, describeUpdateTrigger, setupWindowChrome, shouldAutoCloseUpdateModal, startUpdateLifecycle } from "../kit/panel";
 import { TabStrip } from "./TabStrip";
 import { UnsavedDialog, type CloseRequest, type GuardClose } from "./UnsavedDialog";
 import { dirtyKeysUnderPath, discardDraftsUnderPath, getDirtyKeys, hasOtherOpenTab, planProjectClose, renameDraftPaths, useDirtyKeys } from "../core/drafts";
 import { useGitActions } from "../git/GitCommitDock";
 import { matchShortcut, useShortcuts } from "../core/shortcuts";
 import { errorMessage, Language, messages, useMessages } from "../core/i18n";
+import { version as appVersion } from "../../../../../package.json";
 
 const FilePreviewPanel = lazy(() => import("../viewers/FilePreviewPanel"));
 const FileBrowserPanel = lazy(() => import("../explorer/FileBrowserPanel").then(m => ({ default: m.FileBrowserPanel })));
 const DiffWorkspace = lazy(() => import("../git/DiffWorkspace").then(m => ({ default: m.DiffWorkspace })));
 const SettingsDialog = lazy(() => import("./SettingsDialog").then(m => ({ default: m.SettingsDialog })));
+const UpdateDialog = lazy(() => import("./UpdateDialog").then(m => ({ default: m.UpdateDialog })));
 const Finder = lazy(() => import("./Finder").then(m => ({ default: m.Finder })));
 const Switcher = lazy(() => import("./Switcher").then(m => ({ default: m.Switcher })));
 const OpenPathDialog = lazy(() => import("./OpenPathDialog").then(m => ({ default: m.OpenPathDialog })));
@@ -256,6 +258,33 @@ function Workbench({ documents, project, incoming, open, submitPath, error, loca
   const [gitError, setGitError] = useState<unknown>();
   const [repository, setRepository] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
+  const [updateState, setUpdateState] = useState<UpdateState>({ status: "idle" });
+  const [updateOpen, setUpdateOpen] = useState(false);
+  const autoInstallRef = useRef(createAutoInstallTracker());
+  const hasUnsavedForUpdate = useDirtyKeys().size > 0;
+  useEffect(() => {
+    void setUnsavedState(hasUnsavedForUpdate).catch(() => {});
+  }, [hasUnsavedForUpdate]);
+  useEffect(() => {
+    const win = getCurrentWindow();
+    return startUpdateLifecycle<UpdateState>({
+      getState: getUpdateState,
+      check: checkUpdate,
+      subscribe: cb => win.listen<UpdateState>("kit-update-state", ({ payload }) => cb(payload)),
+      onState: next => {
+        setUpdateState(next);
+        if (autoInstallRef.current.shouldTriggerInstall(next)) {
+          void installUpdate().catch(detail => {
+            autoInstallRef.current.disarm();
+            window.dispatchEvent(new CustomEvent("file-error", { detail }));
+          });
+        }
+        if (shouldAutoCloseUpdateModal(next)) {
+          setUpdateOpen(false);
+        }
+      },
+    });
+  }, []);
   const reload = project?.updates.refresh;
   const folder = !!project && !project.file;
   const view = useRef(saved);
@@ -418,7 +447,7 @@ function Workbench({ documents, project, incoming, open, submitPath, error, loca
   }, [project]);
   useEffect(() => {
     function keydown(e: KeyboardEvent) {
-      if (finder || switcherOpen || pathOpen || settingsOpen) return;
+      if (finder || switcherOpen || pathOpen || settingsOpen || updateOpen) return;
       const action = matchShortcut(e, "app");
       switch (action) {
         case "nextTab": case "prevTab": {
@@ -462,7 +491,7 @@ function Workbench({ documents, project, incoming, open, submitPath, error, loca
     }
     window.addEventListener("keydown", keydown);
     return () => window.removeEventListener("keydown", keydown);
-  }, [open, project, state, tab, tabAction, reload, finder, switcherOpen, pathOpen, folder, repository, settingsOpen, exitReview]);
+  }, [open, project, state, tab, tabAction, reload, finder, switcherOpen, pathOpen, folder, repository, settingsOpen, updateOpen, exitReview]);
 
   const brand = <div className="app-brand" data-tauri-drag-region>
     <BrandMark /><span>{t("name")}</span>
@@ -497,6 +526,32 @@ function Workbench({ documents, project, incoming, open, submitPath, error, loca
     </MenuPopup>
   </Menu>;
   const DrawerIcon = drawerSide === "left" ? PanelLeft : PanelRight;
+  const updateTrig = describeUpdateTrigger(updateState);
+  const updateBtnClass = [
+    "kit-icon-btn",
+    "kit-update-btn",
+    "ghost",
+    (updateTrig.tone === "ready" || updateTrig.tone === "restart_required") && "is-ready",
+    updateTrig.tone === "paused" && "is-paused",
+    updateTrig.tone === "error" && "is-error",
+    updateTrig.tone === "downloading" && updateTrig.spinning && "is-indeterminate",
+    updateTrig.tone === "installing" && "is-installing",
+  ].filter(Boolean).join(" ");
+  const updateTooltip = updateState.status === "available"
+    ? `${t("updateAvailable")} · v${updateState.version}`
+    : updateState.status === "downloading"
+      ? `${t("downloadingUpdate")}${updateTrig.percent !== null ? ` · ${updateTrig.percent}%` : ""}`
+      : updateState.status === "paused"
+        ? `${t("downloadPaused")}${updateTrig.percent !== null ? ` · ${updateTrig.percent}%` : ""}`
+        : updateState.status === "ready"
+          ? `${t("updateReady")} · v${updateState.version}`
+          : updateState.status === "installing"
+            ? t("installingUpdate")
+            : updateState.status === "restart_required"
+              ? t("restartRequiredTitle")
+              : updateState.status === "error"
+                ? t("updateTitle")
+                : t("viewUpdate");
   const layoutTools = <>
     <div className="kit-toolbar pane-tools" data-tauri-drag-region>
       {folder && <Tooltip label={t("sidebar") + " · " + shortcut("sidebar")}>
@@ -507,6 +562,18 @@ function Workbench({ documents, project, incoming, open, submitPath, error, loca
       {tab && <Tooltip label={t(dual ? "merge" : "split") + " · " + shortcut("split")}>
         <button type="button" className="kit-icon-btn ghost" aria-label={t(dual ? "merge" : "split")}
           onClick={() => dispatch({ type:"toggle" })}>{dual ? <PanelRightClose /> : <Columns2 />}</button>
+      </Tooltip>}
+      {updateTrig.visible && <Tooltip label={updateTooltip}>
+        <button type="button" className={updateBtnClass} aria-label={updateTooltip}
+          onClick={() => setUpdateOpen(true)}>
+          <ArrowDownToLine />
+          {updateTrig.showRing && <svg className="kit-update-ring" viewBox="0 0 24 24" aria-hidden="true">
+            <circle className="kit-update-ring-track" cx="12" cy="12" r="10.25" />
+            <circle className="kit-update-ring-fill" cx="12" cy="12" r="10.25"
+              strokeDasharray={updateTrig.ringDasharray} strokeDashoffset={updateTrig.ringOffset} />
+          </svg>}
+          {updateTrig.showDot && <span className="kit-update-dot" aria-hidden="true" />}
+        </button>
       </Tooltip>}
       <Tooltip label={t("settings")}>
         <button type="button" className="kit-icon-btn ghost" aria-label={t("settings")}
@@ -584,7 +651,8 @@ function Workbench({ documents, project, incoming, open, submitPath, error, loca
   }
 
   return <div className={"workbench" + (mac ? " is-mac" : "")}>
-    {settingsOpen && <Suspense fallback={null}><SettingsDialog locale={locale} theme={theme} changeLocale={changeLocale} close={() => setSettingsOpen(false)} /></Suspense>}
+    {settingsOpen && <Suspense fallback={null}><SettingsDialog locale={locale} theme={theme} updateState={updateState} onCheckUpdate={() => checkUpdate(false)} onOpenUpdate={() => { setSettingsOpen(false); setUpdateOpen(true); }} changeLocale={changeLocale} close={() => setSettingsOpen(false)} /></Suspense>}
+    {updateOpen && <Suspense fallback={null}><UpdateDialog state={updateState} currentVersion={appVersion} onClose={() => { if (updateState.status !== "installing") setUpdateOpen(false); }} onStartAutoInstall={() => { autoInstallRef.current.arm(); void downloadUpdate().catch(detail => { autoInstallRef.current.disarm(); window.dispatchEvent(new CustomEvent("file-error", { detail })); }); }} onResume={() => void downloadUpdate().catch(detail => window.dispatchEvent(new CustomEvent("file-error", { detail })))} onPause={() => { autoInstallRef.current.disarm(); void pauseUpdate().catch(detail => window.dispatchEvent(new CustomEvent("file-error", { detail }))); }} onCancel={() => { autoInstallRef.current.disarm(); void cancelUpdate().catch(detail => window.dispatchEvent(new CustomEvent("file-error", { detail }))); }} onInstall={() => void installUpdate().catch(detail => window.dispatchEvent(new CustomEvent("file-error", { detail })))} onRetryCheck={() => void checkUpdate(false).catch(detail => window.dispatchEvent(new CustomEvent("file-error", { detail })))} onOpenReleases={url => void openReleasePage(url).catch(detail => window.dispatchEvent(new CustomEvent("file-error", { detail })))} /></Suspense>}
     {switcherOpen && <Suspense fallback={null}><Switcher close={() => setSwitcherOpen(false)} onOpenPath={submitPath} /></Suspense>}
     {pathOpen && <Suspense fallback={null}><OpenPathDialog folder={folder} submit={submitPath} close={() => setPathOpen(false)} /></Suspense>}
     {project && finder && <Suspense fallback={null}><Finder id={project.id} group={tab?.group ?? 0} tabs={project.file ? state.tabs : undefined} content={finder === "content"} dispatch={dispatch} close={() => setFinder(undefined)} onOpenPath={finder === "files" ? submitPath : undefined} /></Suspense>}
