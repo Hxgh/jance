@@ -1,7 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { ChevronDown, Info, Keyboard, SlidersHorizontal } from "lucide-react";
 import { setAppearance } from "~/hooks/useTheme";
-import { formatVersionTransition, renderReleaseNotes, sections } from "../kit/panel";
+import { formatUpdateTrustLine, formatVersionTransition, renderReleaseNotes, sections } from "../kit/panel";
 import type { ThemeMode } from "../kit/settings";
 import { checkForUpdates, openDefaultAppsSettings, openReleasePage, getQuitOnLastWindow, setQuitOnLastWindow, getExternalFileOpenMode, setExternalFileOpenMode, type ExternalFileOpenMode, type UpdateCheckResult } from "../core/bridge";
 import { setDrawerSide, useDrawerSide, type DrawerSide } from "../core/layout";
@@ -207,6 +207,7 @@ export function SettingsDialog({ locale, theme, changeLocale, close }: {
                   <span>{t("updateAvailable")}</span>
                   <span className="kit-badge">{formatVersionTransition(version, updateResult.version)}</span>
                 </div>
+                <p>{formatUpdateTrustLine({ license: "MIT", minisign: "optional", locale: t("name") === "简策" ? "zh-CN" : "en" })}</p>
                 <div ref={notesRef} className="kit-notes" />
               </div>
               <button type="button" className="kit-btn primary" onClick={() => void openReleasePage(updateResult.release_url).catch(report)}>
