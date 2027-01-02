@@ -12,7 +12,7 @@ import { dropDestination, useDrops } from "../core/drop";
 import { remember, restore, type Snapshot } from "../core/session";
 import { reduceWorkspace, windowDocuments, withWindowDocuments, type Collection } from "../core/workspace";
 import { useDrawerSide, type DrawerSide } from "../core/layout";
-import { createAutoInstallTracker, describeUpdateTrigger, setupWindowChrome, shouldAutoCloseUpdateModal, startUpdateLifecycle } from "../kit/panel";
+import { createAutoInstallTracker, describeUpdateTrigger, getUpdateTriggerClasses, setupWindowChrome, shouldAutoCloseUpdateModal, startUpdateLifecycle } from "../kit/panel";
 import { TabStrip } from "./TabStrip";
 import { UnsavedDialog, type CloseRequest, type GuardClose } from "./UnsavedDialog";
 import { dirtyKeysUnderPath, discardDraftsUnderPath, getDirtyKeys, hasOtherOpenTab, planProjectClose, renameDraftPaths, useDirtyKeys } from "../core/drafts";
@@ -531,12 +531,8 @@ function Workbench({ documents, project, incoming, open, submitPath, error, loca
     "kit-icon-btn",
     "kit-update-btn",
     "ghost",
-    (updateTrig.tone === "ready" || updateTrig.tone === "restart_required") && "is-ready",
-    updateTrig.tone === "paused" && "is-paused",
-    updateTrig.tone === "error" && "is-error",
-    updateTrig.tone === "downloading" && updateTrig.spinning && "is-indeterminate",
-    updateTrig.tone === "installing" && "is-installing",
-  ].filter(Boolean).join(" ");
+    ...getUpdateTriggerClasses(updateTrig),
+  ].join(" ");
   const updateTooltip = updateState.status === "available"
     ? `${t("updateAvailable")} · v${updateState.version}`
     : updateState.status === "downloading"
@@ -566,7 +562,8 @@ function Workbench({ documents, project, incoming, open, submitPath, error, loca
       {updateTrig.visible && <Tooltip label={updateTooltip}>
         <button type="button" className={updateBtnClass} aria-label={updateTooltip}
           onClick={() => setUpdateOpen(true)}>
-          <ArrowDownToLine />
+          <ArrowDownToLine className="kit-update-glyph" />
+          <Check className="kit-update-glyph-ready" />
           {updateTrig.showRing && <svg className="kit-update-ring" viewBox="0 0 24 24" aria-hidden="true">
             <circle className="kit-update-ring-track" cx="12" cy="12" r="10.25" />
             <circle className="kit-update-ring-fill" cx="12" cy="12" r="10.25"
